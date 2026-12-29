@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promptspeak"
+version = "0.1.0"
+description = "Voice & keyboard desktop app that turns raw thoughts into clean, structured AI prompts using the Gemini API."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+desktop-audio = ["sounddevice>=0.4.6"]
+
+[project.scripts]
+promptspeak = "promptspeak.app:main"
+
+[tool.setuptools.packages.find]
+include = ["promptspeak*"]

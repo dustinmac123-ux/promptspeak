@@ -1,0 +1,93 @@
+# PromptSpeak
+
+Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—powered by the **Gemini API**.
+
+Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**, with **zero external Python dependencies required on Linux**. Run it either as a **native desktop window** or as a **local browser web app**.
+
+---
+
+## Features
+
+- **Voice + Keyboard Input**: Press **F9** (or **Ctrl+Space**) to talk naturally with a live audio level meter, or type/edit directly in the left pane and press **Ctrl+Enter**.
+- **Quick Notes Mode (Works Offline)**: Switch to **Quick Note** for voice memos, or press **Ctrl+S** anytime to save simple local notes—no API key required for typed notes. Browse, edit, or turn any saved note into an AI prompt with one click.
+- **Prompt Style Presets**: Choose *General*, *Coding / App*, *Debugging*, *Brainstorm / Creative*, *Step-by-Step Plan*, or *Ultra-Concise*, plus your Target AI (*Any AI Assistant*, *Coding Agent*, *ChatGPT / Gemini Chat*, *Image / Video Generator*).
+- **Auto-Copy & Prompt History**: Automatically copies finished prompts to your clipboard (`Ctrl+Shift+C`) and saves your last 50 prompts locally.
+- **Two UI Modes**:
+  - **Native Desktop Window** (`python3 run.py`) — dark-mode Tkinter app.
+  - **Local Web UI** (`python3 run.py --web`) — browser interface at `http://127.0.0.1:8765`.
+- **Private & Bring-Your-Own-Key**: Your Gemini API key, notes, and prompt history stay strictly on your own machine.
+
+---
+
+## Quick Start
+
+### 1. Clone the repository
+```bash
+git clone https://github.com/dustinmac123-ux/promptspeak.git
+cd promptspeak
+```
+
+### 2. Run on Linux / Steam Deck (Desktop Mode)
+No `pip install` needed—Python 3 (`tkinter`) and PipeWire/PulseAudio (`parecord`) or ALSA (`arecord`) work out of the box:
+
+```bash
+# Native desktop window
+./promptspeak.sh
+
+# Or local browser Web UI (http://127.0.0.1:8765)
+python3 run.py --web
+```
+
+Want a SteamOS / Linux application menu shortcut? Run:
+```bash
+./install-desktop.sh
+```
+
+### 3. Run on Windows / macOS
+Install the optional `sounddevice` package for desktop microphone capture (or use `--web` to record directly through your browser):
+
+```bash
+pip install sounddevice
+python3 run.py
+```
+
+### 4. Add your free Gemini API Key
+1. Get a free API key at [Google AI Studio](https://aistudio.google.com/).
+2. Open **Settings** in PromptSpeak, paste your key, and click **Test Key**.
+3. *(Optional)* Add personal context in Settings (for example, `"I use Linux on a Steam Deck and prefer Python"`) so every generated prompt automatically respects your setup.
+
+> You can also provide your key via the `GEMINI_API_KEY` environment variable.
+
+---
+
+## Keyboard Shortcuts
+
+| Shortcut | Action |
+| --- | --- |
+| `F9` or `Ctrl+Space` | Start / Stop voice recording |
+| `Ctrl+Enter` | Generate / refine AI prompt from typed text |
+| `Ctrl+S` | Save typed/transcribed text as a local note (works offline) |
+| `Ctrl+Shift+C` | Copy optimized prompt to clipboard |
+| `Ctrl+L` | Focus the keyboard input box |
+
+---
+
+## Running Tests
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+---
+
+## Data Storage
+
+Settings (`config.json`), prompt history (`history.json`), and local notes (`notes.json`) are stored locally in:
+- **Linux**: `~/.config/promptspeak/`
+- **macOS**: `~/Library/Application Support/promptspeak/`
+- **Windows**: `%APPDATA%\promptspeak\`
+- **Portable fallback**: `.data/` inside the project folder (or set `PROMPTSPEAK_DATA_DIR`)
+
+## License
+
+MIT — see [LICENSE](LICENSE).

@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.data/
+.venv/
+venv/
+dist/
+build/
+*.egg-info/
+.env
+config.json
+history.json
+notes.json
+.DS_Store
+PromptSpeak.desktop
