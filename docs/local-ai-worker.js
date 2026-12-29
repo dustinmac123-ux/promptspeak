@@ -1,10 +1,14 @@
 /**
- * Dedicated Module Web Worker for in-browser Local AI (@huggingface/transformers v3).
- * Keeps all WASM/WebGPU inference completely off the main UI thread so the page never freezes.
+ * Dedicated Module Web Worker for optional in-browser Local AI (@huggingface/transformers v3).
+ * Uses single-threaded WASM (numThreads = 1) when WebGPU is absent so it never starves or freezes the browser.
  */
 import { TextStreamer, env, pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3';
 
 env.allowLocalModels = false;
+if (env.backends && env.backends.onnx && env.backends.onnx.wasm) {
+  env.backends.onnx.wasm.numThreads = 1;
+  env.backends.onnx.wasm.proxy = false;
+}
 
 let generator = null;
 let loadedModel = '';
@@ -17,7 +21,7 @@ async function detectDevice() {
       if (adapter) return 'webgpu';
     }
   } catch {
-    // WebGPU unavailable — fall back cleanly to CPU/WASM
+    // WebGPU unavailable — fall back cleanly to single-threaded CPU/WASM
   }
   return 'wasm';
 }
@@ -31,7 +35,7 @@ async function ensureLoaded(modelId) {
 
   self.postMessage({
     type: 'status',
-    text: `Loading Local AI (${modelId.split('/').pop()}) on ${modeLabel}... first download is cached.`,
+    text: `Loading Local AI (${modelId.split('/').pop()}) on ${modeLabel}...`,
   });
 
   const progressCb = (info) => {
@@ -54,7 +58,7 @@ async function ensureLoaded(modelId) {
     activeBackend = modeLabel;
   } catch (err) {
     if (device === 'webgpu') {
-      self.postMessage({ type: 'status', text: 'WebGPU unavailable — switching automatically to CPU / WASM...' });
+      self.postMessage({ type: 'status', text: 'WebGPU unavailable — switching to CPU / WASM...' });
       generator = await pipeline('text-generation', modelId, {
         device: 'wasm',
         dtype: 'q4',
@@ -83,21 +87,27 @@ self.addEventListener('message', async (event) => {
 
     if (type === 'generate') {
       const info = await ensureLoaded(msg.model);
-      self.postMessage({ type: 'status', text: `Generating prompt locally on ${info.backend}...` });
+      self.postMessage({ type: 'status', text: `Generating locally on ${info.backend}...` });
 
       let streamed = '';
+      let lastPush = 0;
       const streamer = new TextStreamer(generator.tokenizer, {
         skip_prompt: true,
         skip_special_tokens: true,
         callback_function: (tokenText) => {
           streamed += tokenText;
-          self.postMessage({ id, type: 'token', text: streamed });
+          const now = Date.now();
+          if (now - lastPush > 80) {
+            lastPush = now;
+            self.postMessage({ id, type: 'token', text: streamed });
+          }
         },
       });
 
       const output = await generator(msg.messages, {
-        max_new_tokens: 160,
+        max_new_tokens: 120,
         do_sample: false,
+        repetition_penalty: 1.15,
         streamer,
       });
 
