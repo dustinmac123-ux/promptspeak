@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: https://esm.run https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src blob:; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+    content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src 'self' blob:; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
   />
   <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
   <style>
@@ -741,10 +741,13 @@
       recStart: 0,
       timerId: null,
       rafId: null,
-      localPipeline: null,
+      localWorker: null,
+      localReady: false,
       localModelLoaded: '',
       localBackend: '',
       localLoading: false,
+      workerReqId: 0,
+      workerPending: {},
     };
 
     const $ = (id) => document.getElementById(id);
@@ -934,22 +937,57 @@ Return ONLY valid JSON matching this exact schema:
       return item;
     }
 
-    async function detectBestLocalDevice() {
-      try {
-        if (navigator.gpu) {
-          const adapter = await navigator.gpu.requestAdapter();
-          if (adapter) return 'webgpu';
+    function getLocalWorker() {
+      if (state.localWorker) return state.localWorker;
+      const w = new Worker('./local-ai-worker.js', { type: 'module' });
+      w.addEventListener('message', (event) => {
+        const msg = event.data || {};
+        if (msg.type === 'status') {
+          setStatus(msg.text, '--accent');
+          return;
         }
-      } catch {
-        // Ignore WebGPU probe errors on Linux / older browsers
-      }
-      return 'wasm';
+        if (msg.type === 'progress') {
+          $('meterFill').style.width = `${msg.progress}%`;
+          $('meterFill').style.background = 'var(--accent)';
+          const file = msg.file ? ` (${msg.file})` : '';
+          setStatus(`Downloading Local AI on ${msg.backend}: ${msg.progress}%${file}`, '--accent');
+          return;
+        }
+        if (msg.type === 'token') {
+          $('outputText').value = msg.text;
+          return;
+        }
+        const pending = msg.id ? state.workerPending[msg.id] : null;
+        if (!pending) return;
+        delete state.workerPending[msg.id];
+        if (msg.type === 'error') {
+          pending.reject(new Error(msg.error || 'Local AI worker error'));
+        } else {
+          pending.resolve(msg);
+        }
+      });
+      w.addEventListener('error', (err) => {
+        Object.values(state.workerPending).forEach((p) => p.reject(new Error(err.message || 'Worker crashed')));
+        state.workerPending = {};
+        state.localWorker = null;
+        state.localReady = false;
+      });
+      state.localWorker = w;
+      return w;
+    }
+
+    function sendWorkerRequest(payload) {
+      return new Promise((resolve, reject) => {
+        const id = ++state.workerReqId;
+        state.workerPending[id] = { resolve, reject };
+        getLocalWorker().postMessage({ id, ...payload });
+      });
     }
 
     async function ensureLocalAIEngine(modelId) {
       const targetModel = PROVIDERS.webllm.models.includes(modelId) ? modelId : PROVIDERS.webllm.defaultModel;
-      if (state.localPipeline && state.localModelLoaded === targetModel) {
-        return state.localPipeline;
+      if (state.localReady && state.localModelLoaded === targetModel) {
+        return true;
       }
       if (state.localLoading) {
         throw new Error('Local AI model is currently loading — please wait a moment.');
@@ -958,61 +996,25 @@ Return ONLY valid JSON matching this exact schema:
       $('preloadLocalBtn').disabled = true;
       $('preloadLocalBtn').textContent = 'Loading Local AI...';
       try {
-        const device = await detectBestLocalDevice();
-        const modeLabel = device === 'webgpu' ? 'WebGPU' : 'CPU / WASM';
-        setStatus(`Loading Local AI (${targetModel.split('/').pop()}) on ${modeLabel}... first download is cached.`, '--accent');
-
-        const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
-        env.allowLocalModels = false;
-
-        const progressCb = (info) => {
-          if (info && typeof info.progress === 'number') {
-            const pct = Math.min(100, Math.round(info.progress));
-            $('meterFill').style.width = `${pct}%`;
-            $('meterFill').style.background = 'var(--accent)';
-            const file = info.file ? ` (${info.file.split('/').pop()})` : '';
-            setStatus(`Downloading Local AI on ${modeLabel}: ${pct}%${file}`, '--accent');
-          }
-        };
-
-        let gen;
-        try {
-          gen = await pipeline('text-generation', targetModel, {
-            device,
-            dtype: 'q4',
-            progress_callback: progressCb,
-          });
-          state.localBackend = modeLabel;
-        } catch (gpuErr) {
-          if (device === 'webgpu') {
-            setStatus('WebGPU unavailable — switching automatically to CPU / WASM...', '--warning');
-            gen = await pipeline('text-generation', targetModel, {
-              device: 'wasm',
-              dtype: 'q4',
-              progress_callback: progressCb,
-            });
-            state.localBackend = 'CPU / WASM';
-          } else {
-            throw gpuErr;
-          }
-        }
-
-        state.localPipeline = gen;
-        state.localModelLoaded = targetModel;
+        const res = await sendWorkerRequest({ type: 'load', model: targetModel });
+        state.localReady = true;
+        state.localModelLoaded = res.model;
+        state.localBackend = res.backend;
         $('meterFill').style.width = '0%';
         $('preloadLocalBtn').textContent = `✓ Local AI Ready (${state.localBackend})`;
-        setStatus(`Local AI (${targetModel.split('/').pop()} on ${state.localBackend}) is ready! Speak with F9 or type and press Ctrl+Enter.`, '--success');
+        setStatus(`Local AI (${targetModel.split('/').pop()} on ${state.localBackend}) is ready! Runs in background thread.`, '--success');
         refreshBadges();
-        return gen;
+        return true;
       } finally {
         state.localLoading = false;
         $('preloadLocalBtn').disabled = false;
-        if (!state.localPipeline) $('preloadLocalBtn').textContent = 'Load Local AI Model';
+        if (!state.localReady) $('preloadLocalBtn').textContent = 'Load Local AI Model';
       }
     }
 
     async function callLocalAI(modelId, raw, preset, targetAi, custom) {
-      const gen = await ensureLocalAIEngine(modelId);
+      const targetModel = PROVIDERS.webllm.models.includes(modelId) ? modelId : PROVIDERS.webllm.defaultModel;
+      await ensureLocalAIEngine(targetModel);
       const guide = PRESETS[preset] || PRESETS['General'];
       const extra = custom && custom.trim() ? ` User context: ${custom.trim()}.` : '';
       const messages = [
@@ -1023,26 +1025,15 @@ Return ONLY valid JSON matching this exact schema:
         { role: 'user', content: raw },
       ];
 
-      setStatus(`Generating prompt locally on ${state.localBackend}...`, '--accent');
-      const output = await gen(messages, {
-        max_new_tokens: 256,
-        do_sample: false,
-      });
-
-      const generated = output && output[0] && output[0].generated_text;
-      let reply = '';
-      if (Array.isArray(generated) && generated.length) {
-        reply = String(generated[generated.length - 1].content || '').trim();
-      } else if (typeof generated === 'string') {
-        reply = generated.trim();
-      }
-      const finalPrompt = reply || raw;
+      $('outputText').value = '';
+      const res = await sendWorkerRequest({ type: 'generate', model: targetModel, messages });
+      const finalPrompt = (res.reply || '').trim() || raw;
       const title = raw.split(/\s+/).slice(0, 5).join(' ').replace(/[.,!?;:]+$/, '') || 'Local AI Prompt';
       return {
         title,
         transcript: raw,
         prompt: finalPrompt,
-        assumptions: [`Generated 100% locally in your browser on ${state.localBackend} (${state.localModelLoaded.split('/').pop()}, no API key).`],
+        assumptions: [`Generated 100% locally in a background Web Worker on ${res.backend} (${res.model.split('/').pop()}, no API key).`],
       };
     }
 
@@ -1172,11 +1163,11 @@ Return ONLY valid JSON matching this exact schema:
       if (pkey === 'webllm') {
         const shortName = String(state.config.model || '').split('/').pop();
         $('modelBadge').textContent = `Local AI: ${shortName}`;
-        kb.textContent = state.localPipeline
+        kb.textContent = state.localReady
           ? `Local AI Ready (${state.localBackend}, Free)`
           : 'Local AI (CPU & GPU, 100% Free)';
         kb.className = 'key-status ok';
-        if (state.localPipeline) qb.classList.add('hidden');
+        if (state.localReady) qb.classList.add('hidden');
         else qb.classList.remove('hidden');
       } else if (!meta.requiresKey) {
         kb.textContent = 'Free / no key needed';
