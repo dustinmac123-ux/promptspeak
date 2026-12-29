@@ -3,8 +3,8 @@
 ## Architecture & Data Flow
 
 - **Public Web App (`docs/index.html`)**: 100% static client-side HTML/JS hosted on GitHub Pages over HTTPS. There is no PromptSpeak backend server.
-  - Your Gemini API key is stored in `sessionStorage` by default (automatically cleared when the browser tab closes) and is only persisted to `localStorage` if you explicitly opt in.
-  - Voice recordings and typed text are sent directly from your browser to `https://generativelanguage.googleapis.com` using your own API key.
+  - **Default In-Browser Local AI (WebLLM / WebGPU)**: Downloads open-source model weights once from HuggingFace/CDN and runs inference 100% locally on your own GPU—your prompts never leave your device.
+  - If you optionally connect a cloud API key (Gemini, Groq, OpenRouter), it is stored in `sessionStorage` by default (automatically cleared when the browser tab closes) and is only persisted to `localStorage` if you explicitly opt in.
   - Saved notes and prompt history are stored locally in your browser's `localStorage`.
 - **Desktop & Local Web App (`promptspeak/`)**:
   - Stores settings, notes, and history locally with restrictive permissions (`0700` directory, `0600` files on Unix).

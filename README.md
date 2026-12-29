@@ -2,7 +2,7 @@
 
 **Try it live in your browser (no install needed):** https://dustinmac123-ux.github.io/promptspeak/
 
-Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—works with **zero API key (Built-in Free Mode)** or with free-tier APIs (**Google Gemini**, **Groq**, **OpenRouter**, **Ollama**) and includes one-click **Copy & Open** utilities for **Freebuff** and other free AI services.
+Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—runs **100% free Local AI right in your browser (WebLLM / WebGPU, zero API key or account needed)**, or connect free-tier APIs (**Google Gemini**, **Groq**, **OpenRouter**, **Ollama**) and jump straight into **Freebuff** and other free AI services.
 
 Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**, with **zero external Python dependencies required on Linux**. Run it either as a **native desktop window** or as a **local browser web app**.
 
@@ -13,7 +13,8 @@ Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**
 - **Voice + Keyboard Input**: Press **F9** (or **Ctrl+Space**) to talk naturally with a live audio level meter, or type/edit directly in the left pane and press **Ctrl+Enter**.
 - **Quick Notes Mode (Works Offline)**: Switch to **Quick Note** for voice memos, or press **Ctrl+S** anytime to save simple local notes—no API key required for typed notes. Browse, edit, or turn any saved note into an AI prompt with one click.
 - **Multi-Provider Free Backends**:
-  - **Built-in Free Formatter (No API Key Needed)** + free browser Web Speech dictation so anyone can try it immediately.
+  - **In-Browser Local AI (Default on Web — WebLLM / WebGPU, No API Key Needed)**: Runs `Qwen2.5-0.5B`, `SmolLM2-360M`, or `Llama-3.2-1B` privately on each visitor's own GPU (cached in browser after first load), paired with free browser voice dictation and automatic offline fallback if WebGPU isn't available.
+  - **Instant Offline Formatter (Zero Download, No Key)**: Works on any device without WebGPU or an API key.
   - **Google Gemini (Free Tier)** — `gemini-3.5-flash-lite` default (Voice + Text).
   - **Groq (Free Tier)** — Llama 3.3 70B + Whisper voice transcription.
   - **OpenRouter (Free `:free` Models)** — Llama, DeepSeek R1, Gemma.
