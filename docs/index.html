@@ -188,6 +188,56 @@
       gap: 16px;
       flex-wrap: wrap;
     }
+    .quick-connect {
+      background: linear-gradient(135deg, #1b2238, #1a1d28);
+      border: 1px solid var(--accent);
+      border-radius: 12px;
+      padding: 12px 16px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .quick-connect.hidden { display: none; }
+    .quick-connect-title {
+      font-weight: 700;
+      font-size: 0.92rem;
+      color: var(--text);
+      white-space: nowrap;
+    }
+    .quick-connect input {
+      flex: 1;
+      min-width: 220px;
+    }
+    .quick-connect-link {
+      background: var(--surface-alt);
+      color: var(--accent);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 12px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .quick-connect-link:hover { border-color: var(--accent); color: #fff; }
+    details.advanced-box {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: var(--input-bg);
+    }
+    details.advanced-box summary {
+      cursor: pointer;
+      font-weight: 600;
+      font-size: 0.9rem;
+      color: var(--muted);
+      user-select: none;
+    }
+    details.advanced-box[open] summary {
+      margin-bottom: 10px;
+      color: var(--text);
+    }
     .meter-wrap {
       flex: 1;
       min-width: 240px;
@@ -393,6 +443,14 @@
   </header>
 
   <main>
+    <section class="quick-connect" id="quickConnectBar">
+      <span class="quick-connect-title">Quick AI Setup (Free):</span>
+      <a class="quick-connect-link" href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">1. Get Free Gemini Key ↗</a>
+      <input type="password" id="quickKeyInput" placeholder="2. Paste your API key here & press Enter..." autocomplete="off" spellcheck="false" />
+      <button class="btn-success" id="quickConnectBtn">Connect</button>
+      <button class="btn-secondary" id="quickSkipBtn" title="Use Built-in Free Mode without an API key">Use Free Mode</button>
+    </section>
+
     <section class="controls">
       <label class="ctrl-group">
         Mode:
@@ -477,7 +535,7 @@
           <div class="row">
             <input type="password" id="apiKeyInput" placeholder="Paste free API key..." autocomplete="off" spellcheck="false" />
             <button class="btn-secondary" id="toggleKeyBtn">Show</button>
-            <button class="btn-primary" id="testKeyBtn">Test</button>
+            <button class="btn-success" id="testKeyBtn">Connect &amp; Test</button>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
@@ -488,18 +546,23 @@
           </div>
           <span class="hint" id="testKeyStatus"></span>
         </div>
-        <div class="field">
-          <label>Model</label>
-          <select id="modelSelect"></select>
-        </div>
-        <div class="field">
-          <label>Custom Base URL (optional — for Ollama e.g. http://127.0.0.1:11434/v1)</label>
-          <input type="text" id="baseUrlInput" placeholder="Leave blank for provider default" />
-        </div>
-        <div class="field">
-          <label>Personal Context / Always-Include Instructions (optional)</label>
-          <textarea id="customInstructionsInput" rows="4" placeholder="e.g., I am a Linux user on Steam Deck and prefer Python."></textarea>
-        </div>
+        <details class="advanced-box">
+          <summary>Advanced Options (Model, Custom Base URL, Personal Context)</summary>
+          <div style="display:flex;flex-direction:column;gap:12px;">
+            <div class="field">
+              <label>Model (auto-detected when you connect)</label>
+              <select id="modelSelect"></select>
+            </div>
+            <div class="field">
+              <label>Custom Base URL (optional — for Ollama e.g. http://127.0.0.1:11434/v1)</label>
+              <input type="text" id="baseUrlInput" placeholder="Leave blank for provider default" />
+            </div>
+            <div class="field">
+              <label>Personal Context / Always-Include Instructions (optional)</label>
+              <textarea id="customInstructionsInput" rows="3" placeholder="e.g., I am a Linux user on Steam Deck and prefer Python."></textarea>
+            </div>
+          </div>
+        </details>
       </div>
       <div class="modal-ftr">
         <button class="btn-secondary" onclick="closeModal('settingsModal')">Cancel</button>
@@ -547,8 +610,8 @@
       gemini: {
         label: 'Google Gemini (Free Tier — Voice + Text)',
         defaultModel: 'gemini-3.5-flash-lite',
-        models: ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
-        keyUrl: 'https://aistudio.google.com/',
+        models: ['gemini-3.5-flash-lite', 'gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-3.8-flash', 'gemini-2.5-pro'],
+        keyUrl: 'https://aistudio.google.com/apikey',
         requiresKey: true,
       },
       groq: {
@@ -722,10 +785,51 @@ Return ONLY valid JSON matching this exact schema:
 }`;
     }
 
+    function sanitizeKey(raw) {
+      return (raw || '').trim().replace(/^["']+|["']+$/g, '').trim();
+    }
+
+    async function fetchAvailableGeminiModels(apiKey) {
+      const cleanedKey = sanitizeKey(apiKey);
+      if (!cleanedKey) throw new Error('Please paste your Gemini API key first.');
+      if (/[\r\n\0]/.test(cleanedKey)) throw new Error('Invalid characters in Gemini API key.');
+      const res = await fetch(API_BASE, {
+        method: 'GET',
+        headers: { 'x-goog-api-key': cleanedKey },
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        throw new Error(`API key check failed (${res.status}): ${msg}`);
+      }
+      const names = (data.models || [])
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map((m) => String(m.name || '').replace(/^models\//, ''))
+        .filter((n) => n && SAFE_MODEL_RE.test(n) && n.includes('gemini'));
+      return names;
+    }
+
+    function pickBestGeminiModel(liveModels, preferred) {
+      if (!liveModels || !liveModels.length) return preferred || 'gemini-3.5-flash-lite';
+      const priority = [
+        preferred,
+        'gemini-3.5-flash-lite',
+        'gemini-2.5-flash-lite',
+        'gemini-2.5-flash',
+        'gemini-3.8-flash',
+        'gemini-2.0-flash',
+      ].filter(Boolean);
+      for (const candidate of priority) {
+        if (liveModels.includes(candidate)) return candidate;
+      }
+      const anyFlash = liveModels.find((m) => m.includes('flash'));
+      return anyFlash || liveModels[0];
+    }
+
     async function callGemini(apiKey, model, payload) {
-      const cleanedKey = (apiKey || '').trim();
+      const cleanedKey = sanitizeKey(apiKey);
       if (!cleanedKey) {
-        throw new Error('No Gemini API key configured. Open Settings and paste your free key from aistudio.google.com.');
+        throw new Error('No Gemini API key configured. Paste your free key above or open Settings.');
       }
       if (/[\r\n\0]/.test(cleanedKey)) {
         throw new Error('Invalid characters in Gemini API key.');
@@ -735,16 +839,33 @@ Return ONLY valid JSON matching this exact schema:
       if (!SAFE_MODEL_RE.test(cleanedModel)) {
         throw new Error('Invalid Gemini model name.');
       }
-      const url = `${API_BASE}/${encodeURIComponent(cleanedModel)}:generateContent`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'x-goog-api-key': cleanedKey,
-        },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({}));
+      const doPost = async (mdl) => {
+        const url = `${API_BASE}/${encodeURIComponent(mdl)}:generateContent`;
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': cleanedKey,
+          },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        return { res, data };
+      };
+
+      let { res, data } = await doPost(cleanedModel);
+      // Auto-recover if selected model is not enabled on this user's key (404)
+      if (res.status === 404) {
+        const liveModels = await fetchAvailableGeminiModels(cleanedKey).catch(() => []);
+        const fallback = pickBestGeminiModel(liveModels, '');
+        if (fallback && fallback !== cleanedModel) {
+          state.config.model = fallback;
+          saveConfigMetadata();
+          populateModelsForProvider('gemini', fallback, liveModels);
+          refreshBadges();
+          ({ res, data } = await doPost(fallback));
+        }
+      }
       if (!res.ok) {
         const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
         if (res.status === 429) throw new Error('Gemini rate limit or quota reached (429). Wait a moment and try again.');
@@ -859,10 +980,11 @@ Return ONLY valid JSON matching this exact schema:
       return parseGeminiResult({ candidates: [{ content: { parts: [{ text: content }] } }] });
     }
 
-    function populateModelsForProvider(pkey, preferredModel = '') {
+    function populateModelsForProvider(pkey, preferredModel = '', overrideModels = null) {
       const meta = PROVIDERS[pkey] || PROVIDERS.gemini;
-      $('modelSelect').innerHTML = meta.models.map((m) => `<option value="${m}">${m}</option>`).join('');
-      $('modelSelect').value = meta.models.includes(preferredModel) ? preferredModel : meta.defaultModel;
+      const list = (overrideModels && overrideModels.length) ? overrideModels : meta.models;
+      $('modelSelect').innerHTML = list.map((m) => `<option value="${m}">${m}</option>`).join('');
+      $('modelSelect').value = list.includes(preferredModel) ? preferredModel : (list[0] || meta.defaultModel);
       $('apiKeyLabel').textContent = meta.keyUrl
         ? `API Key (get a free key at ${meta.keyUrl})`
         : 'API Key (not needed for Built-in Free Mode)';
@@ -912,15 +1034,19 @@ Return ONLY valid JSON matching this exact schema:
       const meta = PROVIDERS[pkey] || PROVIDERS.gemini;
       $('modelBadge').textContent = `${pkey}: ${state.config.model}`;
       const kb = $('keyBadge');
+      const qb = $('quickConnectBar');
       if (!meta.requiresKey) {
         kb.textContent = 'Free / no key needed';
         kb.className = 'key-status ok';
+        qb.classList.add('hidden');
       } else if (state.config.api_key) {
-        kb.textContent = state.config.remember_key ? 'API key saved (persistent)' : 'API key set (session only)';
+        kb.textContent = state.config.remember_key ? 'Connected (saved)' : 'Connected (session)';
         kb.className = 'key-status ok';
+        qb.classList.add('hidden');
       } else {
-        kb.textContent = 'No API key set (click Settings or use Built-in Free)';
+        kb.textContent = 'No API key set (Free Mode active)';
         kb.className = 'key-status warn';
+        qb.classList.remove('hidden');
       }
     }
 
@@ -1323,42 +1449,89 @@ Return ONLY valid JSON matching this exact schema:
       $('toggleKeyBtn').textContent = inp.type === 'password' ? 'Show' : 'Hide';
     };
 
+    async function connectAndSaveKey(pkey, rawKey, preferredModel, remember, customBase, statusTargetEl = null) {
+      const cleanedKey = sanitizeKey(rawKey);
+      const setMsg = (txt, col) => {
+        if (statusTargetEl) {
+          statusTargetEl.textContent = txt;
+          statusTargetEl.style.color = `var(${col})`;
+        }
+        setStatus(txt, col);
+      };
+
+      if (pkey === 'offline') {
+        state.config.provider = 'offline';
+        state.config.model = 'builtin-offline';
+        saveConfigMetadata();
+        refreshBadges();
+        setMsg('Built-in Free Mode active (no API key needed)!', '--success');
+        return true;
+      }
+
+      setMsg(`Connecting to ${pkey}...`, '--warning');
+      try {
+        let chosenModel = preferredModel || (PROVIDERS[pkey] && PROVIDERS[pkey].defaultModel) || 'gemini-3.5-flash-lite';
+        if (pkey === 'gemini') {
+          const liveModels = await fetchAvailableGeminiModels(cleanedKey);
+          chosenModel = pickBestGeminiModel(liveModels, chosenModel);
+          populateModelsForProvider('gemini', chosenModel, liveModels);
+        } else {
+          await callOpenAICompatible(pkey, cleanedKey, chosenModel, customBase, 'Reply with OK only.', 'ping');
+        }
+        state.config.provider = pkey;
+        state.config.api_key = cleanedKey;
+        state.config.remember_key = !!remember;
+        state.config.model = chosenModel;
+        if (customBase !== undefined) state.config.custom_base_url = customBase;
+        saveApiKey(cleanedKey, !!remember);
+        saveConfigMetadata();
+        $('providerSelect').value = pkey;
+        $('apiKeyInput').value = cleanedKey;
+        $('quickKeyInput').value = '';
+        refreshBadges();
+        setMsg(`Connected to ${pkey} (${chosenModel}) and saved!`, '--success');
+        return true;
+      } catch (err) {
+        setMsg(err.message, '--record');
+        return false;
+      }
+    }
+
+    $('quickConnectBtn').onclick = () => {
+      connectAndSaveKey('gemini', $('quickKeyInput').value, state.config.model, false, '');
+    };
+
+    $('quickKeyInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        connectAndSaveKey('gemini', $('quickKeyInput').value, state.config.model, false, '');
+      }
+    });
+
+    $('quickSkipBtn').onclick = () => {
+      connectAndSaveKey('offline', '', 'builtin-offline', false, '');
+    };
+
     $('providerSelect').onchange = () => {
       populateModelsForProvider($('providerSelect').value);
     };
 
+    $('apiKeyInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        $('testKeyBtn').click();
+      }
+    });
+
     $('testKeyBtn').onclick = async () => {
-      const pkey = $('providerSelect').value;
-      const statusEl = $('testKeyStatus');
-      if (pkey === 'offline') {
-        statusEl.textContent = 'Built-in Free Offline Formatter is ready (no API key needed)!';
-        statusEl.style.color = 'var(--success)';
-        return;
-      }
-      statusEl.textContent = `Testing connection to ${pkey}...`;
-      statusEl.style.color = 'var(--warning)';
-      try {
-        if (pkey === 'gemini') {
-          await callGemini($('apiKeyInput').value.trim(), $('modelSelect').value, {
-            contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }],
-            generationConfig: { maxOutputTokens: 8 },
-          });
-        } else {
-          await callOpenAICompatible(
-            pkey,
-            $('apiKeyInput').value.trim(),
-            $('modelSelect').value,
-            $('baseUrlInput').value.trim(),
-            'Reply with OK only.',
-            'ping',
-          );
-        }
-        statusEl.textContent = `Connected successfully to ${pkey} (${$('modelSelect').value})!`;
-        statusEl.style.color = 'var(--success)';
-      } catch (err) {
-        statusEl.textContent = err.message;
-        statusEl.style.color = 'var(--record)';
-      }
+      await connectAndSaveKey(
+        $('providerSelect').value,
+        $('apiKeyInput').value,
+        $('modelSelect').value,
+        $('rememberKeyCheck').checked,
+        $('baseUrlInput').value.trim(),
+        $('testKeyStatus'),
+      );
     };
 
     $('clearKeyBtn').onclick = () => {

@@ -291,11 +291,54 @@ def text_to_prompt(
     return result
 
 
+def list_available_models(api_key: str) -> list[str]:
+    """Verify the Gemini API key and return available generateContent model names."""
+    cleaned_key = (api_key or "").strip().strip('"').strip("'")
+    if not cleaned_key:
+        raise GeminiError("No Gemini API key configured.")
+    if any(ch in cleaned_key for ch in ("\r", "\n", "\x00")):
+        raise GeminiError("Invalid characters in Gemini API key.")
+
+    req = urllib.request.Request(
+        API_BASE,
+        headers={"x-goog-api-key": cleaned_key},
+        method="GET",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raise GeminiError(f"API key verification failed ({exc.code}). Check your key at aistudio.google.com/apikey.") from exc
+    except urllib.error.URLError as exc:
+        raise GeminiError(f"Could not reach Gemini API: {exc.reason}") from exc
+
+    models: list[str] = []
+    for item in data.get("models") or []:
+        methods = item.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = str(item.get("name", "")).removeprefix("models/")
+        if name and "gemini" in name and _SAFE_MODEL_RE.match(name):
+            models.append(name)
+    return models
+
+
 def test_api_key(api_key: str, model: str) -> str:
-    """Verify that the API key works with the selected Gemini model."""
+    """Verify that the API key works (checking live models and falling back cleanly)."""
+    cleaned_key = (api_key or "").strip().strip('"').strip("'")
+    try:
+        models = list_available_models(cleaned_key)
+        if models:
+            target = (model or "").strip().removeprefix("models/")
+            chosen = target if target in models else models[0]
+            return f"Connected successfully! ({chosen} ready; {len(models)} models available)"
+    except GeminiError:
+        # Fall back to direct generateContent test if models listing fails
+        pass
+
     payload = {
         "contents": [{"role": "user", "parts": [{"text": "Reply with OK only."}]}],
         "generationConfig": {"maxOutputTokens": 8},
     }
-    _post_gemini(api_key, model, payload)
+    _post_gemini(cleaned_key, model, payload)
     return f"Connected successfully to {model}!"
