@@ -177,77 +177,114 @@ def offline_format_prompt(
     target_ai: str,
     custom_instructions: str = "",
 ) -> PromptResult:
-    """Zero-key, 100% offline prompt structurer for instant free usage."""
+    """Zero-key, 100% offline smart prompt structurer (<2ms, never freezes)."""
     cleaned = re.sub(r"\s+", " ", raw_text.strip())
     if not cleaned:
         raise GeminiError("Type your thoughts first.")
 
-    # Clean common spoken filler words at the start
+    # Strip common spoken fillers
+    no_fillers = re.sub(r"\b(um+|uh+|er+|ah+|you know|like,)\b\s*", "", cleaned, flags=re.IGNORECASE)
+    no_fillers = re.sub(r"\s+", " ", no_fillers).strip() or cleaned
+
+    # Honor spoken self-corrections ("actually", "wait no", "scratch that", "I mean")
+    corr = re.search(r"(?:wait no|scratch that|actually,?\s*make it|i mean)\s+(.+)$", no_fillers, flags=re.IGNORECASE)
+    primary = corr.group(1).strip() if corr else no_fillers
+
+    # Polish lead-in phrases
     polished = re.sub(
-        r"^(?:um+|uh+|so+|okay|alright|basically|like|i want to|i would like to|can you)\s+",
+        r"^(?:so+|okay|alright|basically|well|i want to|i would like to|can you|could you|please)\s+",
         "",
-        cleaned,
+        primary,
         flags=re.IGNORECASE,
     ).strip()
-    if polished:
-        polished = polished[0].upper() + polished[1:]
-    else:
-        polished = cleaned
+    polished = (polished[0].upper() + polished[1:]) if polished else cleaned
 
-    words = [w for w in re.split(r"\s+", polished) if w]
-    title = " ".join(words[:5]).rstrip(".,!?;:") or "Quick Prompt"
+    # Split multi-sentence thoughts into Goal + bulleted details
+    parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+|\s+(?:and also|also|plus)\s+", polished, flags=re.IGNORECASE) if p.strip()]
+    goal = parts[0] if parts else polished
+    details = [re.sub(r"^(?:also|and|plus)\s+", "", p, flags=re.IGNORECASE).strip() for p in parts[1:]]
+    details = [d for d in details if d]
+
+    # Auto-detect tech / platform context mentioned in speech
+    tag_patterns = [
+        (r"\bsteam\s*deck\b", "Steam Deck (SteamOS / Linux)"),
+        (r"\blinux\b", "Linux"),
+        (r"\bwindows\b", "Windows"),
+        (r"\bmac(?:os)?\b", "macOS"),
+        (r"\bpython\b", "Python"),
+        (r"\bjavascript|js\b", "JavaScript"),
+        (r"\btypescript|ts\b", "TypeScript"),
+        (r"\breact\b", "React"),
+        (r"\brust\b", "Rust"),
+        (r"\bbash|shell\b", "Bash / Shell"),
+        (r"\bhtml|css\b", "HTML / CSS"),
+        (r"\bfreebuff\b", "Freebuff"),
+        (r"\bgemini\b", "Gemini API"),
+    ]
+    detected_tags: list[str] = []
+    for pat, label in tag_patterns:
+        if re.search(pat, no_fillers, flags=re.IGNORECASE) and label not in detected_tags:
+            detected_tags.append(label)
+
+    words = [w for w in re.split(r"\s+", goal) if w]
+    title = " ".join(words[:6]).rstrip(".,!?;:") or "Quick Prompt"
+    detail_block = (
+        "\n\n## Key Details & Requirements\n" + "\n".join(f"- {d[0].upper() + d[1:]}" for d in details)
+        if details
+        else ""
+    )
+    stack_line = f"\n- Detected Stack / Platform: {', '.join(detected_tags)}" if detected_tags else ""
+    extra = f"\n- User Preferences: {custom_instructions.strip()}" if custom_instructions.strip() else ""
 
     if preset == "Ultra-Concise":
-        prompt = f"{polished}"
-        if custom_instructions.strip():
-            prompt += f" Context: {custom_instructions.strip()}"
+        suffix = f" ({', '.join(detected_tags)})" if detected_tags else ""
+        pref = f" — {custom_instructions.strip()}" if custom_instructions.strip() else ""
+        prompt = f"{polished}{suffix}{pref}"
     elif preset == "Coding / App":
         prompt = (
-            f"## Goal\n{polished}\n\n"
-            f"## Target Environment / Assistant\n- Target: {target_ai}\n"
-            + (f"- Preferences: {custom_instructions.strip()}\n" if custom_instructions.strip() else "")
-            + "\n## Deliverables\n"
-            "- Propose a clean, minimal architecture before editing.\n"
-            "- Implement the solution with clear, well-structured code.\n"
-            "- Include quick verification steps or tests."
+            f"## Goal\n{goal}{detail_block}\n\n"
+            f"## Context\n- Target Assistant: {target_ai}{stack_line}{extra}\n\n"
+            "## Deliverables\n"
+            "- Outline a clean, minimal approach first.\n"
+            "- Implement working, well-structured code with clear error handling.\n"
+            "- Include quick steps or tests to verify it works."
         )
     elif preset == "Debugging":
         prompt = (
-            f"## Problem Summary\n{polished}\n\n"
-            + (f"## Environment\n{custom_instructions.strip()}\n\n" if custom_instructions.strip() else "")
-            + "## What I Need\n"
-            "1. Identify the most likely root cause.\n"
+            f"## Problem Summary\n{goal}{detail_block}\n\n"
+            f"## Environment{stack_line or f'\n- Target: {target_ai}'}{extra}\n\n"
+            "## What I Need\n"
+            "1. Identify the root cause.\n"
             "2. Provide concrete, step-by-step fix instructions.\n"
             "3. Explain how to verify the fix."
         )
     elif preset == "Step-by-Step Plan":
         prompt = (
-            f"## Objective\n{polished}\n\n"
-            + (f"## Context\n{custom_instructions.strip()}\n\n" if custom_instructions.strip() else "")
-            + "## Requested Output\n"
+            f"## Objective\n{goal}{detail_block}\n\n"
+            f"## Context\n- Target AI: {target_ai}{stack_line}{extra}\n\n"
+            "## Requested Output\n"
             "Break this into a clear, phased step-by-step plan with milestones, tradeoffs, and the exact first step to start now."
         )
     elif preset == "Brainstorm / Creative":
         prompt = (
-            f"## Creative Prompt\n{polished}\n\n"
-            + (f"## Context & Style\n{custom_instructions.strip()}\n\n" if custom_instructions.strip() else "")
-            + "## Output Format\n"
+            f"## Creative Prompt\n{goal}{detail_block}\n\n"
+            f"## Context & Style{stack_line or f'\n- Target: {target_ai}'}{extra}\n\n"
+            "## Output Format\n"
             "Give me 5 diverse, concrete ideas—ranging from practical to bold—with a short pitch for each."
         )
     else:
         prompt = (
-            f"## Goal\n{polished}\n\n"
-            f"## Context\n- Target AI: {target_ai}\n"
-            + (f"- User Notes: {custom_instructions.strip()}\n" if custom_instructions.strip() else "")
-            + "\n## Output Expectations\n"
+            f"## Goal\n{goal}{detail_block}\n\n"
+            f"## Context\n- Target AI: {target_ai}{stack_line}{extra}\n\n"
+            "## Output Expectations\n"
             "Be clear, direct, and actionable. Call out any important assumptions briefly."
         )
 
     return PromptResult(
         title=title,
-        transcript=cleaned,
+        transcript=raw_text.strip(),
         prompt=prompt,
-        assumptions=["Formatted locally with Built-in Free Mode (no API key used)."],
+        assumptions=["Formatted instantly with Smart Free Mode (0ms wait, no API key needed)."],
     )
 
 

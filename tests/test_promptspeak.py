@@ -383,13 +383,17 @@ class FreeProvidersAndFreebuffTests(unittest.TestCase):
 
     def test_offline_formatter_works_without_api_key(self) -> None:
         res = offline_format_prompt(
-            "um i want to build a steam deck battery monitor in python",
+            "um i want to build a tool wait no build a steam deck battery monitor in python. Also add dark mode.",
             "Coding / App",
             "Freebuff (Free Coding Agent)",
             "Prefer Linux stdlib",
         )
+        self.assertIn("Steam Deck (SteamOS / Linux)", res.prompt)
+        self.assertIn("Python", res.prompt)
         self.assertIn("Freebuff (Free Coding Agent)", res.prompt)
         self.assertIn("Prefer Linux stdlib", res.prompt)
+        self.assertIn("Add dark mode", res.prompt)
+        self.assertNotIn("wait no", res.prompt.lower())
         self.assertIn("Built-in Free", test_provider_connection("offline", "", "builtin-offline"))
 
     @mock.patch("urllib.request.urlopen")

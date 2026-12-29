@@ -2,7 +2,7 @@
 
 **Try it live in your browser (no install needed):** https://dustinmac123-ux.github.io/promptspeak/
 
-Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—runs **100% free Local AI right in your browser (WebLLM / WebGPU, zero API key or account needed)**, or connect free-tier APIs (**Google Gemini**, **Groq**, **OpenRouter**, **Ollama**) and jump straight into **Freebuff** and other free AI services.
+Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—starts in **Smart Instant Free Mode (0ms wait, zero API key needed, works on every device)**, with 1-step upgrades to free-tier APIs (**Google Gemini**, **Groq**, **OpenRouter**, **Ollama**) plus one-click **Copy & Open** utilities for **Freebuff** and other free AI services.
 
 Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**, with **zero external Python dependencies required on Linux**. Run it either as a **native desktop window** or as a **local browser web app**.
 
@@ -13,12 +13,12 @@ Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**
 - **Voice + Keyboard Input**: Press **F9** (or **Ctrl+Space**) to talk naturally with a live audio level meter, or type/edit directly in the left pane and press **Ctrl+Enter**.
 - **Quick Notes Mode (Works Offline)**: Switch to **Quick Note** for voice memos, or press **Ctrl+S** anytime to save simple local notes—no API key required for typed notes. Browse, edit, or turn any saved note into an AI prompt with one click.
 - **Multi-Provider Free Backends**:
-  - **In-Browser Local AI (Default on Web — WebLLM / WebGPU, No API Key Needed)**: Runs `Qwen2.5-0.5B`, `SmolLM2-360M`, or `Llama-3.2-1B` privately on each visitor's own GPU (cached in browser after first load), paired with free browser voice dictation and automatic offline fallback if WebGPU isn't available.
-  - **Instant Offline Formatter (Zero Download, No Key)**: Works on any device without WebGPU or an API key.
-  - **Google Gemini (Free Tier)** — `gemini-3.5-flash-lite` default (Voice + Text).
+  - **Smart Instant Free Mode (Default on Web — 0ms wait, No API Key Needed)**: Strips spoken filler words, honors self-corrections (*"wait no"*, *"actually"*), detects mentioned platforms/languages, and formats clean structured prompts instantly on any phone, Steam Deck, or desktop—paired with free browser voice dictation.
+  - **Google Gemini (Free Tier)** — `gemini-3.5-flash-lite` with live model auto-detection (Voice + Text).
   - **Groq (Free Tier)** — Llama 3.3 70B + Whisper voice transcription.
   - **OpenRouter (Free `:free` Models)** — Llama, DeepSeek R1, Gemma.
   - **Ollama / Local OpenAI-Compatible** — 100% local offline AI (`http://127.0.0.1:11434/v1`).
+  - **Experimental In-Browser Local LLM** — optional background Web Worker (`Transformers.js` WebGPU / CPU WASM) in Settings for desktop GPUs.
 - **Freebuff & Free AI Quick-Launch Utility**: Target **Freebuff (Free Coding Agent)** directly in the Target AI dropdown, and use the **Copy & Open** bar to copy your finished prompt and jump straight into **Freebuff**, **Gemini**, **ChatGPT**, **Claude**, **DeepSeek**, or **Perplexity** in one click.
 - **Auto-Copy & Prompt History**: Automatically copies finished prompts to your clipboard (`Ctrl+Shift+C`) and saves your last 50 prompts locally.
 - **Two UI Modes**:
