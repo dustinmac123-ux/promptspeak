@@ -73,6 +73,10 @@ def get_config_dir() -> Path:
     for cfg_dir in candidates:
         try:
             cfg_dir.mkdir(parents=True, exist_ok=True)
+            try:
+                os.chmod(cfg_dir, 0o700)
+            except OSError:
+                pass
             probe = cfg_dir / ".write_test"
             probe.write_text("ok", encoding="utf-8")
             probe.unlink(missing_ok=True)
@@ -177,6 +181,10 @@ class HistoryStore:
     def save(self, entries: list[HistoryEntry]) -> None:
         data = [asdict(e) for e in entries]
         self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
 
     def clear(self) -> None:
         self.save([])
@@ -208,6 +216,10 @@ class NotesStore:
     def save_all(self, entries: list[NoteEntry]) -> None:
         data = [asdict(e) for e in entries]
         self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        try:
+            os.chmod(self.path, 0o600)
+        except OSError:
+            pass
 
     def add(self, title: str, content: str) -> NoteEntry:
         now = datetime.now()

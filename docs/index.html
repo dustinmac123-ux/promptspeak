@@ -3,6 +3,11 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <meta
+    http-equiv="Content-Security-Policy"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://generativelanguage.googleapis.com; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+  />
   <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
   <style>
     :root {
@@ -426,8 +431,9 @@
   </main>
 
   <footer>
-    100% client-side — your Gemini API key, notes, and history stay privately in your browser.
-    Get a free key at <a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>.
+    100% client-side — your Gemini API key, notes, and history stay in your browser (key defaults to session-only storage).
+    Audio and text you submit are sent directly to Google's Gemini API under your own key. Do not submit passwords, secrets, or sensitive personal data.
+    Provided as-is under the MIT License. Get a free key at <a href="https://aistudio.google.com/" target="_blank" rel="noopener noreferrer">aistudio.google.com</a>.
   </footer>
 
   <!-- Settings Modal -->
@@ -439,11 +445,18 @@
       </div>
       <div class="modal-body">
         <div class="field">
-          <label>Gemini API Key (stored only in your browser — free at aistudio.google.com)</label>
+          <label>Gemini API Key (free at aistudio.google.com)</label>
           <div class="row">
-            <input type="password" id="apiKeyInput" placeholder="AIza..." />
+            <input type="password" id="apiKeyInput" placeholder="AIza..." autocomplete="off" spellcheck="false" />
             <button class="btn-secondary" id="toggleKeyBtn">Show</button>
             <button class="btn-primary" id="testKeyBtn">Test Key</button>
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
+            <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
+              <input type="checkbox" id="rememberKeyCheck" />
+              Remember key across browser restarts (don't use on shared computers)
+            </label>
+            <button class="btn-danger" id="clearKeyBtn" style="padding:4px 10px;font-size:0.8rem;">Clear Key</button>
           </div>
           <span class="hint" id="testKeyStatus"></span>
         </div>
@@ -492,9 +505,11 @@
     const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
     const STORAGE_KEYS = {
       config: 'promptspeak_config_v1',
+      apiKey: 'promptspeak_api_key_v1',
       notes: 'promptspeak_notes_v1',
       history: 'promptspeak_history_v1',
     };
+    const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
     const AVAILABLE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
     const PRESETS = {
@@ -521,8 +536,38 @@
       custom_instructions: '',
     };
 
+    function loadApiKey() {
+      const persisted = localStorage.getItem(STORAGE_KEYS.apiKey) || '';
+      if (persisted) return { key: persisted, remember: true };
+      const sessionKey = sessionStorage.getItem(STORAGE_KEYS.apiKey) || '';
+      return { key: sessionKey, remember: false };
+    }
+
+    function saveApiKey(key, remember) {
+      sessionStorage.removeItem(STORAGE_KEYS.apiKey);
+      localStorage.removeItem(STORAGE_KEYS.apiKey);
+      const cleaned = (key || '').trim();
+      if (!cleaned) return;
+      if (remember) {
+        localStorage.setItem(STORAGE_KEYS.apiKey, cleaned);
+      } else {
+        sessionStorage.setItem(STORAGE_KEYS.apiKey, cleaned);
+      }
+    }
+
+    const initialKey = loadApiKey();
+    const loadedCfg = loadJSON(STORAGE_KEYS.config, defaultConfig);
+    // Migrate any legacy key stored inside config JSON out to explicit key storage
+    if (loadedCfg.api_key && !initialKey.key) {
+      initialKey.key = loadedCfg.api_key;
+      initialKey.remember = false;
+      saveApiKey(initialKey.key, false);
+    }
+    delete loadedCfg.api_key;
+    saveJSON(STORAGE_KEYS.config, loadedCfg);
+
     let state = {
-      config: loadJSON(STORAGE_KEYS.config, defaultConfig),
+      config: { ...loadedCfg, api_key: initialKey.key, remember_key: initialKey.remember },
       recording: false,
       mediaRecorder: null,
       chunks: [],
@@ -595,15 +640,23 @@ Return ONLY valid JSON matching this exact schema:
     }
 
     async function callGemini(apiKey, model, payload) {
-      if (!apiKey || !apiKey.trim()) {
+      const cleanedKey = (apiKey || '').trim();
+      if (!cleanedKey) {
         throw new Error('No Gemini API key configured. Open Settings and paste your free key from aistudio.google.com.');
       }
-      const url = `${API_BASE}/${encodeURIComponent(model.trim())}:generateContent`;
+      if (/[\r\n\0]/.test(cleanedKey)) {
+        throw new Error('Invalid characters in Gemini API key.');
+      }
+      const cleanedModel = (model || '').trim();
+      if (!SAFE_MODEL_RE.test(cleanedModel)) {
+        throw new Error('Invalid Gemini model name.');
+      }
+      const url = `${API_BASE}/${encodeURIComponent(cleanedModel)}:generateContent`;
       const res = await fetch(url, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'x-goog-api-key': apiKey.trim(),
+          'x-goog-api-key': cleanedKey,
         },
         body: JSON.stringify(payload),
       });
@@ -664,15 +717,21 @@ Return ONLY valid JSON matching this exact schema:
       $('autoCopyCheck').checked = !!state.config.auto_copy;
       $('modelSelect').value = state.config.model;
       $('apiKeyInput').value = state.config.api_key || '';
+      $('rememberKeyCheck').checked = !!state.config.remember_key;
       $('customInstructionsInput').value = state.config.custom_instructions || '';
       refreshBadges();
+    }
+
+    function saveConfigMetadata() {
+      const { api_key, remember_key, ...safeCfg } = state.config;
+      saveJSON(STORAGE_KEYS.config, safeCfg);
     }
 
     function refreshBadges() {
       $('modelBadge').textContent = state.config.model;
       const kb = $('keyBadge');
       if (state.config.api_key) {
-        kb.textContent = 'API key configured';
+        kb.textContent = state.config.remember_key ? 'API key saved (persistent)' : 'API key set (session only)';
         kb.className = 'key-status ok';
       } else {
         kb.textContent = 'No API key set (click Settings)';
@@ -684,7 +743,7 @@ Return ONLY valid JSON matching this exact schema:
       state.config.preset = $('presetSelect').value;
       state.config.target_ai = $('targetSelect').value;
       state.config.auto_copy = $('autoCopyCheck').checked;
-      saveJSON(STORAGE_KEYS.config, state.config);
+      saveConfigMetadata();
     }
 
     async function copyText(text) {
@@ -882,75 +941,108 @@ Return ONLY valid JSON matching this exact schema:
       reader.readAsDataURL(blob);
     }
 
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    }
-
     function openNotes() {
       const notes = loadJSON(STORAGE_KEYS.notes, []);
       const box = $('notesList');
+      box.replaceChildren();
       if (!notes.length) {
-        box.innerHTML = '<p class="hint">No saved notes yet. Type anything and press Ctrl+S to save a note!</p>';
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No saved notes yet. Type anything and press Ctrl+S to save a note!';
+        box.appendChild(empty);
       } else {
-        box.innerHTML = notes.map((n) => `
-          <div class="list-item">
-            <div>
-              <h4>${escapeHtml(n.title)} <span class="hint">(${n.timestamp})</span></h4>
-              <p>${escapeHtml(n.content)}</p>
-            </div>
-            <div class="item-actions">
-              <button class="btn-primary" onclick='useNote(${JSON.stringify(n.content)})'>To Prompt</button>
-              <button class="btn-danger" onclick="deleteNote('${n.id}')">Delete</button>
-            </div>
-          </div>
-        `).join('');
+        notes.forEach((n) => {
+          const item = document.createElement('div');
+          item.className = 'list-item';
+
+          const info = document.createElement('div');
+          const h4 = document.createElement('h4');
+          h4.textContent = n.title + ' ';
+          const ts = document.createElement('span');
+          ts.className = 'hint';
+          ts.textContent = `(${n.timestamp})`;
+          h4.appendChild(ts);
+
+          const p = document.createElement('p');
+          p.textContent = n.content;
+          info.append(h4, p);
+
+          const actions = document.createElement('div');
+          actions.className = 'item-actions';
+
+          const toPromptBtn = document.createElement('button');
+          toPromptBtn.className = 'btn-primary';
+          toPromptBtn.textContent = 'To Prompt';
+          toPromptBtn.addEventListener('click', () => {
+            $('modeSelect').value = 'AI Prompt';
+            $('inputText').value = n.content;
+            closeModal('notesModal');
+            setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
+          });
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'btn-danger';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', () => {
+            const remaining = loadJSON(STORAGE_KEYS.notes, []).filter((x) => x.id !== n.id);
+            saveJSON(STORAGE_KEYS.notes, remaining);
+            openNotes();
+          });
+
+          actions.append(toPromptBtn, delBtn);
+          item.append(info, actions);
+          box.appendChild(item);
+        });
       }
       openModal('notesModal');
     }
 
-    window.useNote = (content) => {
-      $('modeSelect').value = 'AI Prompt';
-      $('inputText').value = content;
-      closeModal('notesModal');
-      setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
-    };
-
-    window.deleteNote = (id) => {
-      const notes = loadJSON(STORAGE_KEYS.notes, []).filter((n) => n.id !== id);
-      saveJSON(STORAGE_KEYS.notes, notes);
-      openNotes();
-    };
-
     function openHistory() {
       const items = loadJSON(STORAGE_KEYS.history, []);
-      window._histCache = items;
       const box = $('historyList');
+      box.replaceChildren();
       if (!items.length) {
-        box.innerHTML = '<p class="hint">No prompt history yet.</p>';
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No prompt history yet.';
+        box.appendChild(empty);
       } else {
-        box.innerHTML = items.map((h, i) => `
-          <div class="list-item">
-            <div>
-              <h4>${escapeHtml(h.title)} <span class="hint">[${h.timestamp} • ${h.preset}]</span></h4>
-              <p>${escapeHtml(h.prompt)}</p>
-            </div>
-            <div class="item-actions">
-              <button class="btn-success" onclick="copyHistory(${i})">Copy</button>
-            </div>
-          </div>
-        `).join('');
+        items.forEach((h) => {
+          const item = document.createElement('div');
+          item.className = 'list-item';
+
+          const info = document.createElement('div');
+          const h4 = document.createElement('h4');
+          h4.textContent = h.title + ' ';
+          const meta = document.createElement('span');
+          meta.className = 'hint';
+          meta.textContent = `[${h.timestamp} • ${h.preset}]`;
+          h4.appendChild(meta);
+
+          const p = document.createElement('p');
+          p.textContent = h.prompt;
+          info.append(h4, p);
+
+          const actions = document.createElement('div');
+          actions.className = 'item-actions';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'btn-success';
+          copyBtn.textContent = 'Copy';
+          copyBtn.addEventListener('click', () => {
+            $('inputText').value = h.transcript || '';
+            $('outputText').value = h.prompt || '';
+            copyText(h.prompt || '');
+            closeModal('historyModal');
+          });
+
+          actions.appendChild(copyBtn);
+          item.append(info, actions);
+          box.appendChild(item);
+        });
       }
       openModal('historyModal');
     }
-
-    window.copyHistory = (i) => {
-      const item = window._histCache[i];
-      if (!item) return;
-      $('inputText').value = item.transcript || '';
-      $('outputText').value = item.prompt || '';
-      copyText(item.prompt || '');
-      closeModal('historyModal');
-    };
 
     $('presetSelect').onchange = saveControlPrefs;
     $('targetSelect').onchange = saveControlPrefs;
@@ -988,11 +1080,24 @@ Return ONLY valid JSON matching this exact schema:
       }
     };
 
+    $('clearKeyBtn').onclick = () => {
+      $('apiKeyInput').value = '';
+      $('rememberKeyCheck').checked = false;
+      state.config.api_key = '';
+      state.config.remember_key = false;
+      saveApiKey('', false);
+      refreshBadges();
+      $('testKeyStatus').textContent = 'API key cleared from browser storage.';
+      $('testKeyStatus').style.color = 'var(--muted)';
+    };
+
     $('saveSettingsBtn').onclick = () => {
       state.config.api_key = $('apiKeyInput').value.trim();
+      state.config.remember_key = $('rememberKeyCheck').checked;
       state.config.model = $('modelSelect').value;
       state.config.custom_instructions = $('customInstructionsInput').value.trim();
-      saveJSON(STORAGE_KEYS.config, state.config);
+      saveApiKey(state.config.api_key, state.config.remember_key);
+      saveConfigMetadata();
       refreshBadges();
       closeModal('settingsModal');
       setStatus('Settings saved in your browser!', '--success');

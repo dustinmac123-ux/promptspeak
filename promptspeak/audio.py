@@ -6,6 +6,7 @@ import array
 import io
 import math
 import platform
+import re
 import shutil
 import subprocess
 import threading
@@ -17,6 +18,17 @@ SAMPLE_RATE = 16000
 CHANNELS = 1
 SAMPLE_WIDTH = 2  # 16-bit signed PCM (s16le)
 CHUNK_BYTES = 1600  # 50ms at 16kHz mono 16-bit
+_SAFE_DEVICE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,127}$")
+
+
+def validate_device_name(device: str) -> str:
+    """Validate microphone device identifier to prevent argument injection."""
+    cleaned = (device or "default").strip()
+    if not cleaned or cleaned == "default":
+        return "default"
+    if not _SAFE_DEVICE_RE.match(cleaned):
+        raise ValueError("Invalid audio input device identifier.")
+    return cleaned
 
 
 def list_input_devices() -> list[tuple[str, str]]:
@@ -129,6 +141,7 @@ class AudioRecorder:
     def start(self, device: str = "default") -> None:
         if self._recording:
             return
+        safe_device = validate_device_name(device)
         self._chunks = []
         self._error = None
         backend = detect_backend()
@@ -141,9 +154,9 @@ class AudioRecorder:
 
         self._recording = True
         if backend in ("parecord", "arecord"):
-            self._start_subprocess(backend, device)
+            self._start_subprocess(backend, safe_device)
         else:
-            self._start_sounddevice(device)
+            self._start_sounddevice(safe_device)
 
     def _start_subprocess(self, backend: str, device: str) -> None:
         if backend == "parecord":

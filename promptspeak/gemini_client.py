@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -13,6 +14,9 @@ from .config import PRESETS
 
 
 API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
+_SAFE_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
+_SAFE_MIME_RE = re.compile(r"^audio/[a-z0-9.+-]{1,32}$")
+MAX_AUDIO_BYTES = 20 * 1024 * 1024  # 20 MB cap for inline audio
 
 
 @dataclass
@@ -59,12 +63,19 @@ Return ONLY valid JSON matching this exact schema:
 
 
 def _post_gemini(api_key: str, model: str, payload: dict) -> dict:
-    if not api_key or not api_key.strip():
+    cleaned_key = (api_key or "").strip()
+    if not cleaned_key:
         raise GeminiError(
             "No Gemini API key configured. Open Settings and paste your free Gemini API key from aistudio.google.com."
         )
+    if any(ch in cleaned_key for ch in ("\r", "\n", "\x00")):
+        raise GeminiError("Invalid characters in Gemini API key.")
 
-    safe_model = urllib.parse.quote(model.strip(), safe="")
+    cleaned_model = (model or "").strip()
+    if not _SAFE_MODEL_RE.match(cleaned_model):
+        raise GeminiError("Invalid Gemini model name.")
+
+    safe_model = urllib.parse.quote(cleaned_model, safe="")
     url = f"{API_BASE}/{safe_model}:generateContent"
     body = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(
@@ -72,7 +83,7 @@ def _post_gemini(api_key: str, model: str, payload: dict) -> dict:
         data=body,
         headers={
             "Content-Type": "application/json",
-            "x-goog-api-key": api_key.strip(),
+            "x-goog-api-key": cleaned_key,
         },
         method="POST",
     )
@@ -141,6 +152,17 @@ def _parse_response(data: dict) -> PromptResult:
     )
 
 
+def _validate_audio(wav_bytes: bytes, mime_type: str) -> str:
+    if not wav_bytes:
+        raise GeminiError("No audio data recorded.")
+    if len(wav_bytes) > MAX_AUDIO_BYTES:
+        raise GeminiError("Audio recording exceeds the 20 MB limit. Try a shorter clip.")
+    cleaned_mime = (mime_type or "audio/wav").split(";")[0].strip().lower()
+    if not _SAFE_MIME_RE.match(cleaned_mime):
+        raise GeminiError("Unsupported audio MIME type.")
+    return cleaned_mime
+
+
 def audio_to_prompt(
     api_key: str,
     model: str,
@@ -151,6 +173,7 @@ def audio_to_prompt(
     mime_type: str = "audio/wav",
 ) -> PromptResult:
     """Send recorded audio directly to Gemini and get transcript + optimized prompt."""
+    safe_mime = _validate_audio(wav_bytes, mime_type)
     audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
     payload = {
         "systemInstruction": {
@@ -162,7 +185,7 @@ def audio_to_prompt(
                 "parts": [
                     {
                         "inlineData": {
-                            "mimeType": mime_type,
+                            "mimeType": safe_mime,
                             "data": audio_b64,
                         }
                     },
@@ -191,6 +214,7 @@ def audio_to_note(
     mime_type: str = "audio/wav",
 ) -> PromptResult:
     """Transcribe voice into a clean, well-organized personal note."""
+    safe_mime = _validate_audio(wav_bytes, mime_type)
     audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
     system_prompt = """You are PromptSpeak in Quick Note mode.
 Listen to the user's spoken note, transcribe it faithfully, and format a clean, easy-to-read note (using short bullet points only when helpful) without adding invented information.
@@ -209,7 +233,7 @@ Return ONLY valid JSON:
             {
                 "role": "user",
                 "parts": [
-                    {"inlineData": {"mimeType": mime_type, "data": audio_b64}},
+                    {"inlineData": {"mimeType": safe_mime, "data": audio_b64}},
                     {"text": "Transcribe and organize this voice memo into a clean note."},
                 ],
             }

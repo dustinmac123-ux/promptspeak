@@ -12,9 +12,10 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
+from pathlib import Path
 from unittest import mock
 
-from promptspeak.audio import _compute_rms_level, detect_backend, pcm_to_wav_bytes
+from promptspeak.audio import _compute_rms_level, detect_backend, pcm_to_wav_bytes, validate_device_name
 from promptspeak.config import PRESETS, AppConfig, HistoryStore, NotesStore, get_config_dir
 from promptspeak.gemini_client import (
     GeminiError,
@@ -25,7 +26,7 @@ from promptspeak.gemini_client import (
     test_api_key,
     text_to_prompt,
 )
-from promptspeak.web import PromptSpeakHandler
+from promptspeak.web import CSRF_TOKEN, PromptSpeakHandler
 
 
 class _FakeHTTPResponse:
@@ -211,41 +212,63 @@ class WebServerIntegrationTests(unittest.TestCase):
         self.env_patch.stop()
         self.tmp.cleanup()
 
-    def _req(self, path: str, method: str = "GET", body: dict | None = None) -> tuple[int, dict | str]:
+    def _req(
+        self,
+        path: str,
+        method: str = "GET",
+        body: dict | None = None,
+        extra_headers: dict[str, str] | None = None,
+        include_csrf: bool = True,
+    ) -> tuple[int, dict | str, dict[str, str]]:
         url = f"http://127.0.0.1:{self.port}{path}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
-        headers = {"Content-Type": "application/json"} if data is not None else {}
+        headers: dict[str, str] = {}
+        if data is not None:
+            headers["Content-Type"] = "application/json"
+        if include_csrf and method not in ("GET", "HEAD"):
+            headers["X-PromptSpeak-Token"] = CSRF_TOKEN
+        if extra_headers:
+            headers.update(extra_headers)
         req = urllib.request.Request(url, data=data, headers=headers, method=method)
         with urllib.request.urlopen(req, timeout=5) as resp:
             raw = resp.read().decode("utf-8")
-            if "application/json" in resp.headers.get("Content-Type", ""):
-                return resp.status, json.loads(raw)
-            return resp.status, raw
+            hdrs = {k.lower(): v for k, v in resp.headers.items()}
+            if "application/json" in hdrs.get("content-type", ""):
+                return resp.status, json.loads(raw), hdrs
+            return resp.status, raw, hdrs
 
     def test_web_endpoints_end_to_end(self) -> None:
-        status, html = self._req("/")
+        status, html, hdrs = self._req("/")
         self.assertEqual(status, 200)
         self.assertIn("PromptSpeak", html)
+        self.assertEqual(hdrs.get("x-content-type-options"), "nosniff")
+        self.assertEqual(hdrs.get("x-frame-options"), "DENY")
+        self.assertEqual(hdrs.get("referrer-policy"), "no-referrer")
+        self.assertIn("default-src 'self'", hdrs.get("content-security-policy", ""))
 
-        status, state = self._req("/api/state")
+        status, state, api_hdrs = self._req("/api/state")
         self.assertEqual(status, 200)
+        self.assertEqual(api_hdrs.get("cache-control"), "no-store")
         self.assertIn("General", state["presets"])
         self.assertFalse(state["config"]["has_api_key"])
+        self.assertNotIn("api_key", state["config"])
 
-        # Save config
-        status, updated = self._req("/api/config", "POST", {"api_key": "fake-key", "preset": "Debugging"})
+        # Save config and ensure raw API key is never returned
+        status, updated, _ = self._req("/api/config", "POST", {"api_key": "super-secret-key", "preset": "Debugging"})
         self.assertEqual(status, 200)
         self.assertTrue(updated["config"]["has_api_key"])
+        self.assertNotIn("api_key", updated["config"])
+        self.assertNotIn("super-secret-key", json.dumps(updated))
         self.assertEqual(updated["config"]["preset"], "Debugging")
 
         # Notes CRUD over HTTP
-        status, note = self._req("/api/notes", "POST", {"title": "Idea", "content": "Test local note"})
+        status, note, _ = self._req("/api/notes", "POST", {"title": "Idea", "content": "Test local note"})
         self.assertEqual(status, 200)
-        status, notes = self._req("/api/notes")
+        status, notes, _ = self._req("/api/notes")
         self.assertEqual(len(notes), 1)
-        status, _ = self._req(f"/api/notes/{note['id']}", "DELETE")
+        status, _, _ = self._req(f"/api/notes/{note['id']}", "DELETE")
         self.assertEqual(status, 200)
-        status, notes = self._req("/api/notes")
+        status, notes, _ = self._req("/api/notes")
         self.assertEqual(len(notes), 0)
 
         # Text-to-prompt + Audio-to-prompt + History over HTTP (mocking Gemini)
@@ -270,11 +293,76 @@ class WebServerIntegrationTests(unittest.TestCase):
             ]
         }
         with mock.patch("urllib.request.urlopen", return_value=_FakeHTTPResponse(fake_payload)):
-            # Direct call to handler's client is mocked; test via text_to_prompt/audio_to_prompt
             res = text_to_prompt("fake-key", "gemini-2.5-flash", "fix my bug", "Debugging", "Any AI Assistant")
             self.assertEqual(res.title, "Clean Prompt")
             b64_audio = base64.b64encode(b"RIFF0000WAVE").decode("ascii")
             self.assertTrue(len(b64_audio) > 0)
+
+    def test_security_csrf_origin_host_and_payload_limits(self) -> None:
+        # Missing CSRF token must be rejected with 403
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req("/api/notes", "POST", {"title": "x", "content": "y"}, include_csrf=False)
+        self.assertEqual(ctx.exception.code, 403)
+
+        # Cross-origin request must be rejected with 403 even with token
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req(
+                "/api/notes",
+                "POST",
+                {"title": "x", "content": "y"},
+                extra_headers={"Origin": "https://evil.example"},
+            )
+        self.assertEqual(ctx.exception.code, 403)
+
+        # DNS rebinding Host header must be rejected with 403
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req("/api/state", "GET", extra_headers={"Host": "evil.example:8765"})
+        self.assertEqual(ctx.exception.code, 403)
+
+        # Oversized Content-Length must be rejected with 413
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            self._req(
+                "/api/notes",
+                "POST",
+                {"title": "x", "content": "y"},
+                extra_headers={"Content-Length": str(10 * 1024 * 1024)},
+            )
+        self.assertEqual(ctx.exception.code, 413)
+
+
+class SecurityInputValidationTests(unittest.TestCase):
+    def test_rejects_header_injection_in_api_key(self) -> None:
+        with self.assertRaises(GeminiError):
+            text_to_prompt("abc\r\nX-Evil: 1", "gemini-2.5-flash", "hello", "General", "Any AI Assistant")
+
+    def test_rejects_invalid_model_path_traversal(self) -> None:
+        with self.assertRaises(GeminiError):
+            text_to_prompt("valid-key", "../v1/evil", "hello", "General", "Any AI Assistant")
+
+    def test_rejects_invalid_audio_mime_type(self) -> None:
+        with self.assertRaises(GeminiError):
+            audio_to_prompt("valid-key", "gemini-2.5-flash", b"RIFF0000WAVE", "General", "Any AI Assistant", mime_type="text/html")
+
+    def test_rejects_unsafe_audio_device_argument_injection(self) -> None:
+        self.assertEqual(validate_device_name("default"), "default")
+        self.assertEqual(validate_device_name("alsa_input.usb-01:00.0"), "alsa_input.usb-01:00.0")
+        for bad in ("--file-format=raw", "-D", "hw:0; rm -rf /", "dev\nnewline"):
+            with self.assertRaises(ValueError):
+                validate_device_name(bad)
+
+    def test_static_pages_have_no_unsafe_inline_dom_handlers_and_have_csp(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        docs_html = (root / "docs" / "index.html").read_text(encoding="utf-8")
+        web_py = (root / "promptspeak" / "web.py").read_text(encoding="utf-8")
+
+        for content in (docs_html, web_py):
+            self.assertNotIn("onclick=\"useNote(", content)
+            self.assertNotIn("onclick='useNote(", content)
+            self.assertNotIn("onclick=\"deleteNote(", content)
+            self.assertNotIn("onclick=\"copyHistory(", content)
+
+        self.assertIn("Content-Security-Policy", docs_html)
+        self.assertIn('name="referrer" content="no-referrer"', docs_html)
 
 
 if __name__ == "__main__":

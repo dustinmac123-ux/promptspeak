@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import base64
+import hmac
 import json
+import secrets
 from dataclasses import asdict
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +19,20 @@ from .gemini_client import (
     audio_to_prompt,
     test_api_key,
     text_to_prompt,
+)
+
+MAX_JSON_BYTES = 512 * 1024  # 512 KB for normal JSON API requests
+MAX_AUDIO_JSON_BYTES = 28 * 1024 * 1024  # ~20 MB audio after base64 overhead
+CSRF_TOKEN = secrets.token_urlsafe(32)
+CSP_HEADER = (
+    "default-src 'self'; "
+    "script-src 'self' 'unsafe-inline'; "
+    "style-src 'self' 'unsafe-inline'; "
+    "connect-src 'self'; "
+    "media-src blob:; "
+    "object-src 'none'; "
+    "base-uri 'none'; "
+    "frame-ancestors 'none'"
 )
 
 HTML_PAGE = f"""<!doctype html>
@@ -484,6 +500,7 @@ HTML_PAGE = f"""<!doctype html>
   </div>
 
   <script>
+    const CSRF_TOKEN = __CSRF_TOKEN_JSON__;
     let state = {{ config: null, recording: false, mediaRecorder: null, chunks: [], stream: null, audioCtx: null, analyser: null, recStart: 0, timerId: null, rafId: null }};
 
     const $ = (id) => document.getElementById(id);
@@ -499,6 +516,9 @@ HTML_PAGE = f"""<!doctype html>
 
     async function api(path, method = 'GET', body = null) {{
       const opts = {{ method, headers: {{}} }};
+      if (method !== 'GET' && method !== 'HEAD') {{
+        opts.headers['X-PromptSpeak-Token'] = CSRF_TOKEN;
+      }}
       if (body !== null) {{
         opts.headers['Content-Type'] = 'application/json';
         opts.body = JSON.stringify(body);
@@ -720,70 +740,103 @@ HTML_PAGE = f"""<!doctype html>
     async function openNotes() {{
       const notes = await api('/api/notes');
       const box = $('notesList');
+      box.replaceChildren();
       if (!notes.length) {{
-        box.innerHTML = '<p class="hint">No saved notes yet. Type anything and press Ctrl+S to save a note!</p>';
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No saved notes yet. Type anything and press Ctrl+S to save a note!';
+        box.appendChild(empty);
       }} else {{
-        box.innerHTML = notes.map(n => `
-          <div class="list-item">
-            <div>
-              <h4>${{escapeHtml(n.title)}} <span class="hint">(${{n.timestamp}})</span></h4>
-              <p>${{escapeHtml(n.content)}}</p>
-            </div>
-            <div class="item-actions">
-              <button class="btn-primary" onclick="useNote(${{JSON.stringify(n.content)}})">To Prompt</button>
-              <button class="btn-danger" onclick="deleteNote('${{n.id}}')">Delete</button>
-            </div>
-          </div>
-        `).join('');
+        notes.forEach((n) => {{
+          const item = document.createElement('div');
+          item.className = 'list-item';
+
+          const info = document.createElement('div');
+          const h4 = document.createElement('h4');
+          h4.textContent = n.title + ' ';
+          const ts = document.createElement('span');
+          ts.className = 'hint';
+          ts.textContent = `(${{n.timestamp}})`;
+          h4.appendChild(ts);
+
+          const p = document.createElement('p');
+          p.textContent = n.content;
+          info.append(h4, p);
+
+          const actions = document.createElement('div');
+          actions.className = 'item-actions';
+
+          const toPromptBtn = document.createElement('button');
+          toPromptBtn.className = 'btn-primary';
+          toPromptBtn.textContent = 'To Prompt';
+          toPromptBtn.addEventListener('click', () => {{
+            $('modeSelect').value = 'AI Prompt';
+            $('inputText').value = n.content;
+            closeModal('notesModal');
+            setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
+          }});
+
+          const delBtn = document.createElement('button');
+          delBtn.className = 'btn-danger';
+          delBtn.textContent = 'Delete';
+          delBtn.addEventListener('click', async () => {{
+            await api(`/api/notes/${{encodeURIComponent(n.id)}}`, 'DELETE');
+            openNotes();
+          }});
+
+          actions.append(toPromptBtn, delBtn);
+          item.append(info, actions);
+          box.appendChild(item);
+        }});
       }}
       openModal('notesModal');
     }}
 
-    window.useNote = (content) => {{
-      $('modeSelect').value = 'AI Prompt';
-      $('inputText').value = content;
-      closeModal('notesModal');
-      setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
-    }};
-
-    window.deleteNote = async (id) => {{
-      await api(`/api/notes/${{id}}`, 'DELETE');
-      openNotes();
-    }};
-
     async function openHistory() {{
       const items = await api('/api/history');
       const box = $('historyList');
+      box.replaceChildren();
       if (!items.length) {{
-        box.innerHTML = '<p class="hint">No prompt history yet.</p>';
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No prompt history yet.';
+        box.appendChild(empty);
       }} else {{
-        box.innerHTML = items.map((h, i) => `
-          <div class="list-item">
-            <div>
-              <h4>${{escapeHtml(h.title)}} <span class="hint">[${{h.timestamp}} • ${{h.preset}}]</span></h4>
-              <p>${{escapeHtml(h.prompt)}}</p>
-            </div>
-            <div class="item-actions">
-              <button class="btn-success" onclick="copyHistory(${{i}})">Copy</button>
-            </div>
-          </div>
-        `).join('');
-        window._histCache = items;
+        items.forEach((h) => {{
+          const item = document.createElement('div');
+          item.className = 'list-item';
+
+          const info = document.createElement('div');
+          const h4 = document.createElement('h4');
+          h4.textContent = h.title + ' ';
+          const meta = document.createElement('span');
+          meta.className = 'hint';
+          meta.textContent = `[${{h.timestamp}} • ${{h.preset}}]`;
+          h4.appendChild(meta);
+
+          const p = document.createElement('p');
+          p.textContent = h.prompt;
+          info.append(h4, p);
+
+          const actions = document.createElement('div');
+          actions.className = 'item-actions';
+
+          const copyBtn = document.createElement('button');
+          copyBtn.className = 'btn-success';
+          copyBtn.textContent = 'Copy';
+          copyBtn.addEventListener('click', () => {{
+            $('inputText').value = h.transcript || '';
+            $('outputText').value = h.prompt || '';
+            copyText(h.prompt || '');
+            closeModal('historyModal');
+          }});
+
+          actions.appendChild(copyBtn);
+          item.append(info, actions);
+          box.appendChild(item);
+        }});
       }}
       openModal('historyModal');
-    }}
-
-    window.copyHistory = (i) => {{
-      const item = window._histCache[i];
-      if (!item) return;
-      $('inputText').value = item.transcript || '';
-      $('outputText').value = item.prompt || '';
-      copyText(item.prompt || '');
-      closeModal('historyModal');
-    }};
-
-    function escapeHtml(s) {{
-      return String(s).replace(/[&<>"]/g, c => ({{ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }}[c]));
     }}
 
     // Wire events
@@ -858,25 +911,73 @@ HTML_PAGE = f"""<!doctype html>
 """
 
 
+class _PayloadTooLargeError(ValueError):
+    """Raised when an HTTP request exceeds the allowed body size."""
+
+
 class PromptSpeakHandler(BaseHTTPRequestHandler):
-    """HTTP request handler for the local PromptSpeak web UI."""
+    """Hardened HTTP request handler for the local PromptSpeak web UI."""
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return  # Keep terminal output quiet
 
+    def _add_security_headers(self, is_api: bool = False) -> None:
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", CSP_HEADER)
+        if is_api:
+            self.send_header("Cache-Control", "no-store")
+
+    def _allowed_hosts(self) -> set[str]:
+        port = self.server.server_address[1]
+        return {f"127.0.0.1:{port}", f"localhost:{port}", "127.0.0.1", "localhost"}
+
+    def _check_host(self) -> bool:
+        host = (self.headers.get("Host") or "").strip().lower()
+        if host and host not in self._allowed_hosts():
+            self._send_json({"error": "Forbidden host header."}, HTTPStatus.FORBIDDEN)
+            return False
+        return True
+
+    def _check_mutation_security(self) -> bool:
+        if not self._check_host():
+            return False
+        origin = (self.headers.get("Origin") or "").strip().lower()
+        port = self.server.server_address[1]
+        allowed_origins = {f"http://127.0.0.1:{port}", f"http://localhost:{port}"}
+        if origin and origin not in allowed_origins:
+            self._send_json({"error": "Cross-origin request blocked."}, HTTPStatus.FORBIDDEN)
+            return False
+        token = (self.headers.get("X-PromptSpeak-Token") or "").strip()
+        if not token or not hmac.compare_digest(token, CSRF_TOKEN):
+            self._send_json({"error": "Missing or invalid CSRF token."}, HTTPStatus.FORBIDDEN)
+            return False
+        return True
+
     def _send_json(self, data: Any, status: int = HTTPStatus.OK) -> None:
         raw = json.dumps(data).encode("utf-8")
         self.send_response(status)
+        self._add_security_headers(is_api=True)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(raw)))
         self.end_headers()
         self.wfile.write(raw)
 
-    def _read_json(self) -> dict[str, Any]:
-        length = int(self.headers.get("Content-Length", "0"))
-        if length <= 0:
+    def _read_json(self, max_bytes: int = MAX_JSON_BYTES) -> dict[str, Any]:
+        raw_len = self.headers.get("Content-Length", "0").strip()
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length header.") from exc
+        if length < 0 or length > max_bytes:
+            raise _PayloadTooLargeError("Request payload exceeds size limit.")
+        if length == 0:
             return {}
-        return json.loads(self.rfile.read(length).decode("utf-8"))
+        parsed = json.loads(self.rfile.read(length).decode("utf-8"))
+        if not isinstance(parsed, dict):
+            raise ValueError("Expected a JSON object.")
+        return parsed
 
     def _public_config(self, cfg: AppConfig) -> dict[str, Any]:
         return {
@@ -889,9 +990,13 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
         }
 
     def do_GET(self) -> None:  # noqa: N802
+        if not self._check_host():
+            return
         if self.path == "/" or self.path.startswith("/?"):
-            raw = HTML_PAGE.encode("utf-8")
+            rendered = HTML_PAGE.replace("__CSRF_TOKEN_JSON__", json.dumps(CSRF_TOKEN))
+            raw = rendered.encode("utf-8")
             self.send_response(HTTPStatus.OK)
+            self._add_security_headers(is_api=False)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
@@ -921,8 +1026,11 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
         self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:  # noqa: N802
+        if not self._check_mutation_security():
+            return
         try:
-            body = self._read_json()
+            max_size = MAX_AUDIO_JSON_BYTES if self.path == "/api/audio-to-prompt" else MAX_JSON_BYTES
+            body = self._read_json(max_bytes=max_size)
             cfg = AppConfig.load()
 
             if self.path == "/api/config":
@@ -956,7 +1064,7 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
                 return
 
             if self.path == "/api/audio-to-prompt":
-                audio_bytes = base64.b64decode(body.get("audio_b64", ""))
+                audio_bytes = base64.b64decode(body.get("audio_b64", ""), validate=True)
                 mime = str(body.get("mime_type") or "audio/webm")
                 mode = str(body.get("mode") or "AI Prompt")
                 preset = str(body.get("preset") or cfg.preset)
@@ -980,17 +1088,25 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
                 return
 
             if self.path == "/api/notes":
-                saved = NotesStore().add(str(body.get("title", "")), str(body.get("content", "")))
+                content = str(body.get("content", "")).strip()
+                if not content:
+                    self._send_json({"error": "Note content cannot be empty."}, HTTPStatus.BAD_REQUEST)
+                    return
+                saved = NotesStore().add(str(body.get("title", "")), content)
                 self._send_json(asdict(saved))
                 return
 
             self._send_json({"error": "Not found"}, HTTPStatus.NOT_FOUND)
-        except GeminiError as exc:
+        except _PayloadTooLargeError as exc:
+            self._send_json({"error": str(exc)}, HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+        except (GeminiError, ValueError, json.JSONDecodeError) as exc:
             self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-        except Exception as exc:
-            self._send_json({"error": str(exc)}, HTTPStatus.INTERNAL_SERVER_ERROR)
+        except Exception:
+            self._send_json({"error": "Internal server error."}, HTTPStatus.INTERNAL_SERVER_ERROR)
 
     def do_DELETE(self) -> None:  # noqa: N802
+        if not self._check_mutation_security():
+            return
         if self.path == "/api/history":
             HistoryStore().clear()
             self._send_json({"ok": True})

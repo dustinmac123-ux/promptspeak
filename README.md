@@ -84,11 +84,29 @@ python3 -m unittest discover -s tests -v
 
 ## Data Storage
 
-Settings (`config.json`), prompt history (`history.json`), and local notes (`notes.json`) are stored locally in:
+Settings (`config.json`), prompt history (`history.json`), and local notes (`notes.json`) are stored locally with user-only file permissions (`0600` on Linux/macOS) in:
 - **Linux**: `~/.config/promptspeak/`
 - **macOS**: `~/Library/Application Support/promptspeak/`
 - **Windows**: `%APPDATA%\promptspeak\`
 - **Portable fallback**: `.data/` inside the project folder (or set `PROMPTSPEAK_DATA_DIR`)
+- **Public Web App**: Your browser's `sessionStorage` (API key by default) and `localStorage` (notes, history, and optional remembered key).
+
+---
+
+## Security & Privacy
+
+- **Zero intermediary server**: Whether you use the Desktop App or the [live web app](https://dustinmac123-ux.github.io/promptspeak/), requests go directly from your device to Google's Gemini API (`generativelanguage.googleapis.com`) over HTTPS.
+- **Hardened web & local server**: Enforces Content Security Policy (CSP), `no-referrer`, safe DOM rendering (no unsafe inline event handlers), input/model/device validation, and (in `--web` mode) `Host` + `Origin` + per-session CSRF token protection.
+- See [SECURITY.md](SECURITY.md) for full details.
+
+---
+
+## Disclaimer
+
+- **Provided "As-Is"**: PromptSpeak is open-source software licensed under the MIT License and provided without warranty of any kind. Use it at your own risk.
+- **Bring Your Own API Key & Billing**: You are responsible for your own Google Gemini API key, rate limits, and any usage charges on your Google account. Keep your key private and avoid saving it persistently on shared or public devices.
+- **Third-Party AI Processing**: Audio recordings and text you submit to generate prompts are sent directly to Google's Gemini API and are governed by Google's Terms of Service and Privacy Policy. **Do not record or paste passwords, secrets, private keys, or sensitive personal/confidential data.**
+- **Review AI Outputs**: Generated prompts and transcripts are produced by an AI model and may occasionally omit or alter nuances—always review them before pasting into critical workflows.
 
 ## License
 
