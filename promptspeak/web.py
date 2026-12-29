@@ -370,7 +370,7 @@ HTML_PAGE = f"""<!doctype html>
   <header>
     <div class="brand">
       <h1>PromptSpeak</h1>
-      <span class="badge" id="modelBadge">gemini-2.5-flash</span>
+      <span class="badge" id="modelBadge">gemini-3.5-flash-lite</span>
       <span class="key-status" id="keyBadge">Checking key...</span>
     </div>
     <div class="hdr-actions">

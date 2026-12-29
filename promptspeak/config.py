@@ -12,6 +12,7 @@ from typing import Any
 
 
 AVAILABLE_MODELS = [
+    "gemini-3.5-flash-lite",
     "gemini-2.5-flash",
     "gemini-2.5-pro",
     "gemini-2.0-flash",
@@ -90,7 +91,7 @@ def get_config_dir() -> Path:
 @dataclass
 class AppConfig:
     api_key: str = ""
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.5-flash-lite"
     preset: str = "General"
     target_ai: str = "Any AI Assistant"
     auto_copy: bool = True

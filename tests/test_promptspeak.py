@@ -59,7 +59,7 @@ class ConfigAndStorageTests(unittest.TestCase):
 
     def test_config_roundtrip(self) -> None:
         cfg = AppConfig.load()
-        self.assertEqual(cfg.model, "gemini-2.5-flash")
+        self.assertEqual(cfg.model, "gemini-3.5-flash-lite")
         self.assertEqual(cfg.preset, "General")
         self.assertTrue(cfg.auto_copy)
 
@@ -165,16 +165,16 @@ class GeminiClientTests(unittest.TestCase):
         }
         mock_urlopen.return_value = _FakeHTTPResponse(fake_payload)
 
-        r1 = text_to_prompt("key", "gemini-2.5-flash", "make a steam deck tool", "Coding / App", "Any AI Assistant")
+        r1 = text_to_prompt("key", "models/gemini-3.5-flash-lite", "make a steam deck tool", "Coding / App", "Any AI Assistant")
         self.assertEqual(r1.title, "Steam Deck Tool")
 
-        r2 = audio_to_prompt("key", "gemini-2.5-flash", b"RIFF0000WAVE", "General", "Any AI Assistant")
+        r2 = audio_to_prompt("key", "gemini-3.5-flash-lite", b"RIFF0000WAVE", "General", "Any AI Assistant")
         self.assertEqual(r2.prompt, "Create a Linux desktop utility for Steam Deck.")
 
-        r3 = audio_to_note("key", "gemini-2.5-flash", b"RIFF0000WAVE", mime_type="audio/webm")
+        r3 = audio_to_note("key", "gemini-3.5-flash-lite", b"RIFF0000WAVE", mime_type="audio/webm")
         self.assertEqual(r3.title, "Steam Deck Tool")
 
-        msg = test_api_key("key", "gemini-2.5-flash")
+        msg = test_api_key("key", "gemini-3.5-flash-lite")
         self.assertIn("Connected successfully", msg)
 
     @mock.patch("urllib.request.urlopen")

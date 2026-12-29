@@ -259,7 +259,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _on_test_key(self) -> None:
         key = self.api_key_var.get().strip()
-        model = self.model_var.get().strip() or "gemini-2.5-flash"
+        model = self.model_var.get().strip() or "gemini-3.5-flash-lite"
         self.test_status.configure(text="Testing connection to Gemini...", fg=COLORS["warning"])
         self.test_btn.configure(state="disabled")
 
@@ -283,7 +283,7 @@ class SettingsDialog(tk.Toplevel):
 
     def _on_save(self) -> None:
         self.config_obj.api_key = self.api_key_var.get().strip()
-        self.config_obj.model = self.model_var.get().strip() or "gemini-2.5-flash"
+        self.config_obj.model = self.model_var.get().strip() or "gemini-3.5-flash-lite"
         selected_label = self.device_var.get()
         for dev_id, label in self._devices:
             if label == selected_label:

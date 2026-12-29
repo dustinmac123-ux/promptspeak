@@ -358,7 +358,7 @@
   <header>
     <div class="brand">
       <h1>PromptSpeak</h1>
-      <span class="badge" id="modelBadge">gemini-2.5-flash</span>
+      <span class="badge" id="modelBadge">gemini-3.5-flash-lite</span>
       <span class="key-status" id="keyBadge">No API key set (click Settings)</span>
     </div>
     <div class="hdr-actions">
@@ -511,7 +511,7 @@
     };
     const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
-    const AVAILABLE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+    const AVAILABLE_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
     const PRESETS = {
       'General': "Turn the user's spoken request into a clear, direct, well-structured prompt with an explicit goal, relevant context, constraints, and desired output format.",
       'Coding / App': "Turn the user's spoken idea into a crisp software engineering prompt. Include the goal, target platform/stack if mentioned, key features, edge cases, and expected deliverables so a coding AI can start building immediately.",
@@ -529,7 +529,7 @@
 
     const defaultConfig = {
       api_key: '',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       preset: 'General',
       target_ai: 'Any AI Assistant',
       auto_copy: true,
@@ -647,7 +647,8 @@ Return ONLY valid JSON matching this exact schema:
       if (/[\r\n\0]/.test(cleanedKey)) {
         throw new Error('Invalid characters in Gemini API key.');
       }
-      const cleanedModel = (model || '').trim();
+      let cleanedModel = (model || '').trim();
+      if (cleanedModel.startsWith('models/')) cleanedModel = cleanedModel.slice('models/'.length);
       if (!SAFE_MODEL_RE.test(cleanedModel)) {
         throw new Error('Invalid Gemini model name.');
       }

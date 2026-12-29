@@ -72,6 +72,8 @@ def _post_gemini(api_key: str, model: str, payload: dict) -> dict:
         raise GeminiError("Invalid characters in Gemini API key.")
 
     cleaned_model = (model or "").strip()
+    if cleaned_model.startswith("models/"):
+        cleaned_model = cleaned_model[len("models/"):]
     if not _SAFE_MODEL_RE.match(cleaned_model):
         raise GeminiError("Invalid Gemini model name.")
 
