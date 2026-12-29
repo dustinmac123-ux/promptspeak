@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://generativelanguage.googleapis.com; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+    content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
   />
   <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
   <style>
@@ -282,6 +282,29 @@
       color: var(--muted);
       min-height: 1.2em;
     }
+    .launch-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+    .launch-bar span {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-right: 2px;
+    }
+    .launch-chip {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 4px 9px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .launch-chip:hover { border-color: var(--accent); color: #fff; }
     footer {
       padding: 8px 20px 14px;
       text-align: center;
@@ -425,6 +448,7 @@
           <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
         </div>
         <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
+        <div class="launch-bar" id="launchBar"><span>Copy &amp; Open:</span></div>
         <div class="notes-strip" id="assumptionsStrip"></div>
       </div>
     </section>
@@ -445,11 +469,15 @@
       </div>
       <div class="modal-body">
         <div class="field">
-          <label>Gemini API Key (free at aistudio.google.com)</label>
+          <label>AI Provider (Free Tiers &amp; Zero-Key Offline Mode)</label>
+          <select id="providerSelect"></select>
+        </div>
+        <div class="field">
+          <label id="apiKeyLabel">API Key (optional for Built-in Free / Ollama)</label>
           <div class="row">
-            <input type="password" id="apiKeyInput" placeholder="AIza..." autocomplete="off" spellcheck="false" />
+            <input type="password" id="apiKeyInput" placeholder="Paste free API key..." autocomplete="off" spellcheck="false" />
             <button class="btn-secondary" id="toggleKeyBtn">Show</button>
-            <button class="btn-primary" id="testKeyBtn">Test Key</button>
+            <button class="btn-primary" id="testKeyBtn">Test</button>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:4px;flex-wrap:wrap;">
             <label style="display:flex;align-items:center;gap:6px;cursor:pointer;color:var(--text);">
@@ -461,8 +489,12 @@
           <span class="hint" id="testKeyStatus"></span>
         </div>
         <div class="field">
-          <label>Gemini Model</label>
+          <label>Model</label>
           <select id="modelSelect"></select>
+        </div>
+        <div class="field">
+          <label>Custom Base URL (optional — for Ollama e.g. http://127.0.0.1:11434/v1)</label>
+          <input type="text" id="baseUrlInput" placeholder="Leave blank for provider default" />
         </div>
         <div class="field">
           <label>Personal Context / Always-Include Instructions (optional)</label>
@@ -509,9 +541,57 @@
       notes: 'promptspeak_notes_v1',
       history: 'promptspeak_history_v1',
     };
-    const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+    const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
-    const AVAILABLE_MODELS = ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+    const PROVIDERS = {
+      gemini: {
+        label: 'Google Gemini (Free Tier — Voice + Text)',
+        defaultModel: 'gemini-3.5-flash-lite',
+        models: ['gemini-3.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'],
+        keyUrl: 'https://aistudio.google.com/',
+        requiresKey: true,
+      },
+      groq: {
+        label: 'Groq (Free Tier — Llama + Whisper Voice)',
+        defaultModel: 'llama-3.3-70b-versatile',
+        models: ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant', 'qwen/qwen3-32b'],
+        baseUrl: 'https://api.groq.com/openai/v1',
+        keyUrl: 'https://console.groq.com/keys',
+        requiresKey: true,
+      },
+      openrouter: {
+        label: 'OpenRouter (Free Models — Text + Browser Mic)',
+        defaultModel: 'meta-llama/llama-3.3-70b-instruct:free',
+        models: ['meta-llama/llama-3.3-70b-instruct:free', 'deepseek/deepseek-r1:free', 'google/gemma-3-27b-it:free'],
+        baseUrl: 'https://openrouter.ai/api/v1',
+        keyUrl: 'https://openrouter.ai/keys',
+        requiresKey: true,
+      },
+      ollama: {
+        label: 'Ollama / Local OpenAI-Compatible (100% Free Local)',
+        defaultModel: 'llama3.2',
+        models: ['llama3.2', 'qwen2.5:7b', 'mistral', 'deepseek-r1:8b'],
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        keyUrl: 'https://ollama.com/',
+        requiresKey: false,
+      },
+      offline: {
+        label: 'Built-in Free Formatter (No API Key Needed)',
+        defaultModel: 'builtin-offline',
+        models: ['builtin-offline'],
+        keyUrl: '',
+        requiresKey: false,
+      },
+    };
+
+    const FREE_SERVICES = [
+      { name: 'Freebuff', url: 'https://freebuff.com/' },
+      { name: 'Gemini', url: 'https://gemini.google.com/' },
+      { name: 'ChatGPT', url: 'https://chatgpt.com/' },
+      { name: 'Claude', url: 'https://claude.ai/' },
+      { name: 'DeepSeek', url: 'https://chat.deepseek.com/' },
+      { name: 'Perplexity', url: 'https://www.perplexity.ai/' },
+    ];
     const PRESETS = {
       'General': "Turn the user's spoken request into a clear, direct, well-structured prompt with an explicit goal, relevant context, constraints, and desired output format.",
       'Coding / App': "Turn the user's spoken idea into a crisp software engineering prompt. Include the goal, target platform/stack if mentioned, key features, edge cases, and expected deliverables so a coding AI can start building immediately.",
@@ -522,14 +602,17 @@
     };
     const TARGET_AIS = [
       'Any AI Assistant',
+      'Freebuff (Free Coding Agent)',
       'Coding Agent (Antigravity / Cursor / Claude)',
       'ChatGPT / Gemini Chat',
       'Image / Video Generator',
     ];
 
     const defaultConfig = {
+      provider: 'gemini',
       api_key: '',
       model: 'gemini-3.5-flash-lite',
+      custom_base_url: '',
       preset: 'General',
       target_ai: 'Any AI Assistant',
       auto_copy: true,
@@ -708,18 +791,114 @@ Return ONLY valid JSON matching this exact schema:
       return item;
     }
 
+    function offlineFormatPrompt(raw, preset, targetAi, custom) {
+      const cleaned = raw.replace(/\s+/g, ' ').trim();
+      let polished = cleaned.replace(/^(um+|uh+|so+|okay|alright|basically|like|i want to|i would like to|can you)\s+/i, '').trim();
+      polished = polished ? polished[0].toUpperCase() + polished.slice(1) : cleaned;
+      const title = polished.split(/\s+/).slice(0, 5).join(' ').replace(/[.,!?;:]+$/, '') || 'Quick Prompt';
+      const extra = custom && custom.trim() ? `\n- Preferences: ${custom.trim()}` : '';
+      let prompt = '';
+      if (preset === 'Ultra-Concise') {
+        prompt = polished + (custom && custom.trim() ? ` Context: ${custom.trim()}` : '');
+      } else if (preset === 'Coding / App') {
+        prompt = `## Goal\n${polished}\n\n## Target\n- Assistant: ${targetAi}${extra}\n\n## Deliverables\n- Propose a clean, minimal architecture.\n- Implement with clear, well-structured code.\n- Include quick verification steps or tests.`;
+      } else if (preset === 'Debugging') {
+        prompt = `## Problem Summary\n${polished}\n${custom && custom.trim() ? `\n## Environment\n${custom.trim()}\n` : ''}\n## What I Need\n1. Identify the most likely root cause.\n2. Provide concrete fix steps.\n3. Explain how to verify the fix.`;
+      } else if (preset === 'Step-by-Step Plan') {
+        prompt = `## Objective\n${polished}\n${custom && custom.trim() ? `\n## Context\n${custom.trim()}\n` : ''}\n## Requested Output\nBreak this into a clear, phased step-by-step plan with milestones, tradeoffs, and the exact first step.`;
+      } else if (preset === 'Brainstorm / Creative') {
+        prompt = `## Creative Prompt\n${polished}\n${custom && custom.trim() ? `\n## Context & Style\n${custom.trim()}\n` : ''}\n## Output Format\nGive me 5 diverse, concrete ideas—ranging from practical to bold—with a short pitch for each.`;
+      } else {
+        prompt = `## Goal\n${polished}\n\n## Context\n- Target AI: ${targetAi}${extra}\n\n## Output Expectations\nBe clear, direct, and actionable.`;
+      }
+      return { title, transcript: cleaned, prompt, assumptions: ['Formatted locally with Built-in Free Mode (no API key used).'] };
+    }
+
+    function resolveOpenAIBaseUrl(provider, customBase) {
+      const url = (customBase || (PROVIDERS[provider] && PROVIDERS[provider].baseUrl) || '').trim().replace(/\/+$/, '');
+      const u = new URL(url);
+      if (u.protocol === 'https:') return url;
+      if (u.protocol === 'http:' && (u.hostname === '127.0.0.1' || u.hostname === 'localhost')) return url;
+      throw new Error('Custom base URL must use https:// or http://localhost / http://127.0.0.1.');
+    }
+
+    async function callOpenAICompatible(provider, apiKey, model, customBase, sysPrompt, userPrompt) {
+      const meta = PROVIDERS[provider] || {};
+      const cleanedKey = (apiKey || '').trim();
+      if (meta.requiresKey && !cleanedKey) {
+        throw new Error(`No API key configured for ${provider}. Open Settings (${meta.keyUrl || ''}) or switch to Built-in Free Mode.`);
+      }
+      if (/[\r\n\0]/.test(cleanedKey)) throw new Error('Invalid characters in API key.');
+      if (!SAFE_MODEL_RE.test((model || '').trim())) throw new Error('Invalid model name.');
+      const baseUrl = resolveOpenAIBaseUrl(provider, customBase);
+      const headers = { 'Content-Type': 'application/json' };
+      if (cleanedKey) headers['Authorization'] = `Bearer ${cleanedKey}`;
+      if (provider === 'openrouter') {
+        headers['HTTP-Referer'] = 'https://dustinmac123-ux.github.io/promptspeak/';
+        headers['X-Title'] = 'PromptSpeak';
+      }
+      const res = await fetch(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: model.trim(),
+          temperature: 0.4,
+          messages: [
+            { role: 'system', content: sysPrompt },
+            { role: 'user', content: userPrompt },
+          ],
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        throw new Error(`${provider} API error (${res.status}): ${msg}`);
+      }
+      const content = (((data.choices || [])[0] || {}).message || {}).content || '';
+      if (!content) throw new Error(`${provider} returned an empty response.`);
+      return parseGeminiResult({ candidates: [{ content: { parts: [{ text: content }] } }] });
+    }
+
+    function populateModelsForProvider(pkey, preferredModel = '') {
+      const meta = PROVIDERS[pkey] || PROVIDERS.gemini;
+      $('modelSelect').innerHTML = meta.models.map((m) => `<option value="${m}">${m}</option>`).join('');
+      $('modelSelect').value = meta.models.includes(preferredModel) ? preferredModel : meta.defaultModel;
+      $('apiKeyLabel').textContent = meta.keyUrl
+        ? `API Key (get a free key at ${meta.keyUrl})`
+        : 'API Key (not needed for Built-in Free Mode)';
+    }
+
     function initUI() {
+      if (!PROVIDERS[state.config.provider]) state.config.provider = 'gemini';
+      $('providerSelect').innerHTML = Object.entries(PROVIDERS).map(([k, v]) => `<option value="${k}">${v.label}</option>`).join('');
+      $('providerSelect').value = state.config.provider;
+      populateModelsForProvider(state.config.provider, state.config.model);
+
       $('presetSelect').innerHTML = Object.keys(PRESETS).map((p) => `<option value="${p}">${p}</option>`).join('');
       $('targetSelect').innerHTML = TARGET_AIS.map((t) => `<option value="${t}">${t}</option>`).join('');
-      $('modelSelect').innerHTML = AVAILABLE_MODELS.map((m) => `<option value="${m}">${m}</option>`).join('');
 
       $('presetSelect').value = state.config.preset;
       $('targetSelect').value = state.config.target_ai;
       $('autoCopyCheck').checked = !!state.config.auto_copy;
-      $('modelSelect').value = state.config.model;
       $('apiKeyInput').value = state.config.api_key || '';
       $('rememberKeyCheck').checked = !!state.config.remember_key;
+      $('baseUrlInput').value = state.config.custom_base_url || '';
       $('customInstructionsInput').value = state.config.custom_instructions || '';
+
+      const bar = $('launchBar');
+      FREE_SERVICES.forEach((svc) => {
+        const btn = document.createElement('button');
+        btn.className = 'launch-chip';
+        btn.textContent = svc.name;
+        btn.addEventListener('click', () => {
+          const out = $('outputText').value.trim();
+          if (out) copyText(out);
+          window.open(svc.url, '_blank', 'noopener,noreferrer');
+          setStatus(`Opened ${svc.name} — your prompt is copied and ready to paste!`, '--success');
+        });
+        bar.appendChild(btn);
+      });
+
       refreshBadges();
     }
 
@@ -729,13 +908,18 @@ Return ONLY valid JSON matching this exact schema:
     }
 
     function refreshBadges() {
-      $('modelBadge').textContent = state.config.model;
+      const pkey = state.config.provider || 'gemini';
+      const meta = PROVIDERS[pkey] || PROVIDERS.gemini;
+      $('modelBadge').textContent = `${pkey}: ${state.config.model}`;
       const kb = $('keyBadge');
-      if (state.config.api_key) {
+      if (!meta.requiresKey) {
+        kb.textContent = 'Free / no key needed';
+        kb.className = 'key-status ok';
+      } else if (state.config.api_key) {
         kb.textContent = state.config.remember_key ? 'API key saved (persistent)' : 'API key set (session only)';
         kb.className = 'key-status ok';
       } else {
-        kb.textContent = 'No API key set (click Settings)';
+        kb.textContent = 'No API key set (click Settings or use Built-in Free)';
         kb.className = 'key-status warn';
       }
     }
@@ -782,21 +966,44 @@ Return ONLY valid JSON matching this exact schema:
         $('inputText').focus();
         return;
       }
-      if (!state.config.api_key) {
-        openModal('settingsModal');
+      const pkey = state.config.provider || 'gemini';
+      const meta = PROVIDERS[pkey] || PROVIDERS.gemini;
+      const preset = $('presetSelect').value;
+      const targetAi = $('targetSelect').value;
+
+      // If no key is set for a key-requiring provider, offer instant Built-in Free fallback
+      if (pkey === 'offline' || (meta.requiresKey && !state.config.api_key)) {
+        const res = offlineFormatPrompt(raw, preset, targetAi, state.config.custom_instructions);
+        addHistory({ ...res, preset, target_ai: targetAi });
+        applyResult(res);
+        if (pkey !== 'offline') {
+          setStatus('Formatted with Built-in Free Mode! (Add a free Gemini/Groq/OpenRouter key in Settings for AI rewriting.)', '--success');
+        }
         return;
       }
+
       $('generateBtn').disabled = true;
-      setStatus(`Polishing your prompt with ${state.config.model}...`, '--accent');
+      setStatus(`Polishing your prompt with ${pkey}/${state.config.model}...`, '--accent');
       try {
-        const preset = $('presetSelect').value;
-        const targetAi = $('targetSelect').value;
-        const data = await callGemini(state.config.api_key, state.config.model, {
-          systemInstruction: { parts: [{ text: buildSystemInstruction(preset, targetAi, state.config.custom_instructions) }] },
-          contents: [{ role: 'user', parts: [{ text: 'Rewrite my rough notes below into the best possible AI prompt according to the instructions:\n\n' + raw }] }],
-          generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
-        });
-        const res = parseGeminiResult(data, raw);
+        let res;
+        if (pkey === 'gemini') {
+          const data = await callGemini(state.config.api_key, state.config.model, {
+            systemInstruction: { parts: [{ text: buildSystemInstruction(preset, targetAi, state.config.custom_instructions) }] },
+            contents: [{ role: 'user', parts: [{ text: 'Rewrite my rough notes below into the best possible AI prompt according to the instructions:\n\n' + raw }] }],
+            generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+          });
+          res = parseGeminiResult(data, raw);
+        } else {
+          res = await callOpenAICompatible(
+            pkey,
+            state.config.api_key,
+            state.config.model,
+            state.config.custom_base_url,
+            buildSystemInstruction(preset, targetAi, state.config.custom_instructions),
+            'Rewrite my rough notes below into the best possible AI prompt according to the instructions:\n\n' + raw,
+          );
+          if (!res.transcript) res.transcript = raw;
+        }
         addHistory({ ...res, preset, target_ai: targetAi });
         applyResult(res);
       } catch (err) {
@@ -817,13 +1024,54 @@ Return ONLY valid JSON matching this exact schema:
       setStatus(`Saved note in browser: "${saved.title}"`, '--success');
     }
 
+    function startBrowserSpeechFallback() {
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR) {
+        setStatus('Browser speech dictation is not supported here. Add a free Gemini key in Settings or type below.', '--warning');
+        return;
+      }
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || 'en-US';
+      state.speechRec = rec;
+      state.recording = true;
+      const btn = $('recordBtn');
+      btn.classList.add('recording');
+      btn.textContent = '■ Stop Dictation (F9)';
+      setStatus('Listening via free browser speech-to-text... press F9 or Stop when done.', '--success');
+
+      let finalTranscript = $('inputText').value.trim();
+      rec.onresult = (event) => {
+        let interim = '';
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          if (event.results[i].isFinal) {
+            finalTranscript = (finalTranscript ? finalTranscript + ' ' : '') + event.results[i][0].transcript.trim();
+          } else {
+            interim += event.results[i][0].transcript;
+          }
+        }
+        $('inputText').value = (finalTranscript + (interim ? ' ' + interim : '')).trim();
+      };
+      rec.onerror = (e) => {
+        setStatus('Browser speech error: ' + e.error, '--record');
+        stopRecording();
+      };
+      rec.onend = () => {
+        if (state.recording) stopRecording();
+      };
+      rec.start();
+    }
+
     async function toggleRecording() {
       if (state.recording) {
         stopRecording();
         return;
       }
-      if (!state.config.api_key) {
-        openModal('settingsModal');
+      const pkey = state.config.provider || 'gemini';
+      // Use free browser Web Speech API when no Gemini key or using text-only/offline provider
+      if (pkey !== 'gemini' || !state.config.api_key) {
+        startBrowserSpeechFallback();
         return;
       }
       try {
@@ -877,6 +1125,7 @@ Return ONLY valid JSON matching this exact schema:
     }
 
     function stopRecording() {
+      const wasSpeech = !!state.speechRec;
       state.recording = false;
       clearInterval(state.timerId);
       cancelAnimationFrame(state.rafId);
@@ -884,6 +1133,16 @@ Return ONLY valid JSON matching this exact schema:
       const btn = $('recordBtn');
       btn.classList.remove('recording');
       btn.textContent = '● Start Recording (F9)';
+      if (state.speechRec) {
+        const sr = state.speechRec;
+        state.speechRec = null;
+        try { sr.stop(); } catch {}
+        if ($('inputText').value.trim()) {
+          if ($('modeSelect').value === 'Quick Note') saveQuickNote();
+          else generateFromText();
+        }
+        return;
+      }
       if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') state.mediaRecorder.stop();
       if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
       if (state.audioCtx) state.audioCtx.close().catch(() => {});
@@ -1064,16 +1323,37 @@ Return ONLY valid JSON matching this exact schema:
       $('toggleKeyBtn').textContent = inp.type === 'password' ? 'Show' : 'Hide';
     };
 
+    $('providerSelect').onchange = () => {
+      populateModelsForProvider($('providerSelect').value);
+    };
+
     $('testKeyBtn').onclick = async () => {
+      const pkey = $('providerSelect').value;
       const statusEl = $('testKeyStatus');
-      statusEl.textContent = 'Testing connection to Gemini...';
+      if (pkey === 'offline') {
+        statusEl.textContent = 'Built-in Free Offline Formatter is ready (no API key needed)!';
+        statusEl.style.color = 'var(--success)';
+        return;
+      }
+      statusEl.textContent = `Testing connection to ${pkey}...`;
       statusEl.style.color = 'var(--warning)';
       try {
-        await callGemini($('apiKeyInput').value.trim(), $('modelSelect').value, {
-          contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }],
-          generationConfig: { maxOutputTokens: 8 },
-        });
-        statusEl.textContent = `Connected successfully to ${$('modelSelect').value}!`;
+        if (pkey === 'gemini') {
+          await callGemini($('apiKeyInput').value.trim(), $('modelSelect').value, {
+            contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }],
+            generationConfig: { maxOutputTokens: 8 },
+          });
+        } else {
+          await callOpenAICompatible(
+            pkey,
+            $('apiKeyInput').value.trim(),
+            $('modelSelect').value,
+            $('baseUrlInput').value.trim(),
+            'Reply with OK only.',
+            'ping',
+          );
+        }
+        statusEl.textContent = `Connected successfully to ${pkey} (${$('modelSelect').value})!`;
         statusEl.style.color = 'var(--success)';
       } catch (err) {
         statusEl.textContent = err.message;
@@ -1093,9 +1373,11 @@ Return ONLY valid JSON matching this exact schema:
     };
 
     $('saveSettingsBtn').onclick = () => {
+      state.config.provider = $('providerSelect').value;
       state.config.api_key = $('apiKeyInput').value.trim();
       state.config.remember_key = $('rememberKeyCheck').checked;
       state.config.model = $('modelSelect').value;
+      state.config.custom_base_url = $('baseUrlInput').value.trim();
       state.config.custom_instructions = $('customInstructionsInput').value.trim();
       saveApiKey(state.config.api_key, state.config.remember_key);
       saveConfigMetadata();

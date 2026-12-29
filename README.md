@@ -2,7 +2,7 @@
 
 **Try it live in your browser (no install needed):** https://dustinmac123-ux.github.io/promptspeak/
 
-Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—powered by the **Gemini API**.
+Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—works with **zero API key (Built-in Free Mode)** or with free-tier APIs (**Google Gemini**, **Groq**, **OpenRouter**, **Ollama**) and includes one-click **Copy & Open** utilities for **Freebuff** and other free AI services.
 
 Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**, with **zero external Python dependencies required on Linux**. Run it either as a **native desktop window** or as a **local browser web app**.
 
@@ -12,7 +12,13 @@ Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**
 
 - **Voice + Keyboard Input**: Press **F9** (or **Ctrl+Space**) to talk naturally with a live audio level meter, or type/edit directly in the left pane and press **Ctrl+Enter**.
 - **Quick Notes Mode (Works Offline)**: Switch to **Quick Note** for voice memos, or press **Ctrl+S** anytime to save simple local notes—no API key required for typed notes. Browse, edit, or turn any saved note into an AI prompt with one click.
-- **Prompt Style Presets**: Choose *General*, *Coding / App*, *Debugging*, *Brainstorm / Creative*, *Step-by-Step Plan*, or *Ultra-Concise*, plus your Target AI (*Any AI Assistant*, *Coding Agent*, *ChatGPT / Gemini Chat*, *Image / Video Generator*).
+- **Multi-Provider Free Backends**:
+  - **Built-in Free Formatter (No API Key Needed)** + free browser Web Speech dictation so anyone can try it immediately.
+  - **Google Gemini (Free Tier)** — `gemini-3.5-flash-lite` default (Voice + Text).
+  - **Groq (Free Tier)** — Llama 3.3 70B + Whisper voice transcription.
+  - **OpenRouter (Free `:free` Models)** — Llama, DeepSeek R1, Gemma.
+  - **Ollama / Local OpenAI-Compatible** — 100% local offline AI (`http://127.0.0.1:11434/v1`).
+- **Freebuff & Free AI Quick-Launch Utility**: Target **Freebuff (Free Coding Agent)** directly in the Target AI dropdown, and use the **Copy & Open** bar to copy your finished prompt and jump straight into **Freebuff**, **Gemini**, **ChatGPT**, **Claude**, **DeepSeek**, or **Perplexity** in one click.
 - **Auto-Copy & Prompt History**: Automatically copies finished prompts to your clipboard (`Ctrl+Shift+C`) and saves your last 50 prompts locally.
 - **Two UI Modes**:
   - **Native Desktop Window** (`python3 run.py`) — dark-mode Tkinter app.

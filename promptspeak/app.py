@@ -5,13 +5,15 @@ from __future__ import annotations
 import threading
 import time
 import tkinter as tk
+import webbrowser
 from tkinter import messagebox, ttk
 
 from . import __version__
 from .audio import AudioRecorder, detect_backend, list_input_devices
 from .config import (
-    AVAILABLE_MODELS,
+    FREE_SERVICES,
     PRESETS,
+    PROVIDERS,
     TARGET_AIS,
     AppConfig,
     HistoryEntry,
@@ -19,14 +21,8 @@ from .config import (
     NoteEntry,
     NotesStore,
 )
-from .gemini_client import (
-    GeminiError,
-    PromptResult,
-    audio_to_note,
-    audio_to_prompt,
-    test_api_key,
-    text_to_prompt,
-)
+from .gemini_client import GeminiError, PromptResult
+from .providers import generate_prompt_from_audio, generate_prompt_from_text, test_provider_connection
 
 
 # Modern dark palette (Steam Deck / Catppuccin Mocha inspired)
@@ -56,16 +52,17 @@ class SettingsDialog(tk.Toplevel):
         self.config_obj = config
         self.title("PromptSpeak Settings")
         self.configure(bg=COLORS["bg"])
-        self.geometry("560x500")
-        self.minsize(480, 440)
+        self.geometry("580x590")
+        self.minsize(500, 520)
         self.transient(parent)
         self.grab_set()
 
         self._devices = list_input_devices()
+        self._provider_keys = list(PROVIDERS.keys())
         self._build_ui()
 
     def _build_ui(self) -> None:
-        pad = {"padx": 16, "pady": 6}
+        pad = {"padx": 16, "pady": 5}
 
         header = tk.Label(
             self,
@@ -77,18 +74,41 @@ class SettingsDialog(tk.Toplevel):
         )
         header.pack(fill="x", padx=16, pady=(14, 4))
 
-        # API Key section
+        # Provider selection
         tk.Label(
             self,
-            text="Gemini API Key (free at aistudio.google.com)",
+            text="AI Provider (Free Tiers & Offline)",
             bg=COLORS["bg"],
             fg=COLORS["muted"],
             font=("Sans", 10),
             anchor="w",
         ).pack(fill="x", **pad)
 
+        provider_labels = [PROVIDERS[k]["label"] for k in self._provider_keys]
+        current_label = PROVIDERS.get(self.config_obj.provider, PROVIDERS["gemini"])["label"]
+        self.provider_var = tk.StringVar(value=current_label)
+        provider_combo = ttk.Combobox(
+            self,
+            textvariable=self.provider_var,
+            values=provider_labels,
+            state="readonly",
+        )
+        provider_combo.pack(fill="x", padx=16, pady=(0, 6))
+        provider_combo.bind("<<ComboboxSelected>>", self._on_provider_changed)
+
+        # API Key section
+        self.key_label = tk.Label(
+            self,
+            text="API Key (optional for Ollama / Built-in Free)",
+            bg=COLORS["bg"],
+            fg=COLORS["muted"],
+            font=("Sans", 10),
+            anchor="w",
+        )
+        self.key_label.pack(fill="x", **pad)
+
         key_row = tk.Frame(self, bg=COLORS["bg"])
-        key_row.pack(fill="x", padx=16, pady=(0, 6))
+        key_row.pack(fill="x", padx=16, pady=(0, 4))
 
         self.api_key_var = tk.StringVar(value=self.config_obj.api_key)
         self.api_entry = tk.Entry(
@@ -124,7 +144,7 @@ class SettingsDialog(tk.Toplevel):
 
         self.test_btn = tk.Button(
             key_row,
-            text="Test Key",
+            text="Test",
             command=self._on_test_key,
             bg=COLORS["accent"],
             fg="#ffffff",
@@ -145,12 +165,12 @@ class SettingsDialog(tk.Toplevel):
             font=("Sans", 9),
             anchor="w",
         )
-        self.test_status.pack(fill="x", padx=16, pady=(0, 6))
+        self.test_status.pack(fill="x", padx=16, pady=(0, 4))
 
         # Model selection
         tk.Label(
             self,
-            text="Gemini Model",
+            text="Model",
             bg=COLORS["bg"],
             fg=COLORS["muted"],
             font=("Sans", 10),
@@ -158,13 +178,37 @@ class SettingsDialog(tk.Toplevel):
         ).pack(fill="x", **pad)
 
         self.model_var = tk.StringVar(value=self.config_obj.model)
-        model_combo = ttk.Combobox(
+        self.model_combo = ttk.Combobox(
             self,
             textvariable=self.model_var,
-            values=AVAILABLE_MODELS,
+            values=PROVIDERS.get(self.config_obj.provider, PROVIDERS["gemini"])["models"],
             state="normal",
         )
-        model_combo.pack(fill="x", padx=16, pady=(0, 6))
+        self.model_combo.pack(fill="x", padx=16, pady=(0, 6))
+
+        # Custom Base URL (for Ollama / custom OpenAI-compatible endpoints)
+        tk.Label(
+            self,
+            text="Custom Base URL (optional, e.g. http://127.0.0.1:11434/v1)",
+            bg=COLORS["bg"],
+            fg=COLORS["muted"],
+            font=("Sans", 10),
+            anchor="w",
+        ).pack(fill="x", **pad)
+
+        self.base_url_var = tk.StringVar(value=self.config_obj.custom_base_url)
+        tk.Entry(
+            self,
+            textvariable=self.base_url_var,
+            bg=COLORS["input_bg"],
+            fg=COLORS["text"],
+            insertbackground=COLORS["text"],
+            relief="flat",
+            highlightthickness=1,
+            highlightbackground=COLORS["border"],
+            highlightcolor=COLORS["accent"],
+            font=("Monospace", 9),
+        ).pack(fill="x", padx=16, pady=(0, 6), ipady=5)
 
         # Microphone selection
         tk.Label(
@@ -252,20 +296,39 @@ class SettingsDialog(tk.Toplevel):
             cursor="hand2",
         ).pack(side="right", padx=(0, 8))
 
+    def _selected_provider_key(self) -> str:
+        chosen = self.provider_var.get()
+        for key in self._provider_keys:
+            if PROVIDERS[key]["label"] == chosen:
+                return key
+        return "gemini"
+
+    def _on_provider_changed(self, _event=None) -> None:
+        pkey = self._selected_provider_key()
+        meta = PROVIDERS[pkey]
+        self.model_combo.configure(values=meta["models"])
+        self.model_var.set(meta["default_model"])
+        if meta.get("key_url"):
+            self.key_label.configure(text=f"API Key (get free key at {meta['key_url']})")
+        else:
+            self.key_label.configure(text="API Key (not required for Built-in Free mode)")
+
     def _toggle_key_visibility(self) -> None:
         self._showing_key = not self._showing_key
         self.api_entry.configure(show="" if self._showing_key else "*")
         self.toggle_btn.configure(text="Hide" if self._showing_key else "Show")
 
     def _on_test_key(self) -> None:
+        pkey = self._selected_provider_key()
         key = self.api_key_var.get().strip()
-        model = self.model_var.get().strip() or "gemini-3.5-flash-lite"
-        self.test_status.configure(text="Testing connection to Gemini...", fg=COLORS["warning"])
+        model = self.model_var.get().strip() or PROVIDERS[pkey]["default_model"]
+        base_url = self.base_url_var.get().strip()
+        self.test_status.configure(text=f"Testing {pkey}...", fg=COLORS["warning"])
         self.test_btn.configure(state="disabled")
 
         def worker() -> None:
             try:
-                msg = test_api_key(key, model)
+                msg = test_provider_connection(pkey, key, model, base_url)
                 self.after(0, lambda: self._finish_test(msg, True))
             except Exception as exc:
                 self.after(0, lambda: self._finish_test(str(exc), False))
@@ -282,8 +345,11 @@ class SettingsDialog(tk.Toplevel):
         )
 
     def _on_save(self) -> None:
+        pkey = self._selected_provider_key()
+        self.config_obj.provider = pkey
         self.config_obj.api_key = self.api_key_var.get().strip()
-        self.config_obj.model = self.model_var.get().strip() or "gemini-3.5-flash-lite"
+        self.config_obj.model = self.model_var.get().strip() or PROVIDERS[pkey]["default_model"]
+        self.config_obj.custom_base_url = self.base_url_var.get().strip()
         selected_label = self.device_var.get()
         for dev_id, label in self._devices:
             if label == selected_label:
@@ -1061,6 +1127,34 @@ class PromptSpeakApp(tk.Tk):
         )
         self.output_text.pack(fill="both", expand=True, padx=12, pady=(0, 8))
 
+        # Free AI quick-launch utility bar (Freebuff + other free services)
+        launch_bar = tk.Frame(right_pane, bg=COLORS["surface"])
+        launch_bar.pack(fill="x", padx=12, pady=(0, 6))
+
+        tk.Label(
+            launch_bar,
+            text="Copy & Open:",
+            bg=COLORS["surface"],
+            fg=COLORS["muted"],
+            font=("Sans", 9),
+        ).pack(side="left", padx=(0, 6))
+
+        for svc_name, svc_url in FREE_SERVICES:
+            tk.Button(
+                launch_bar,
+                text=svc_name,
+                command=lambda u=svc_url, n=svc_name: self._copy_and_open_service(n, u),
+                bg=COLORS["surface_alt"],
+                fg=COLORS["text"],
+                activebackground=COLORS["border"],
+                activeforeground=COLORS["text"],
+                relief="flat",
+                font=("Sans", 8, "bold"),
+                padx=8,
+                pady=3,
+                cursor="hand2",
+            ).pack(side="left", padx=(0, 5))
+
         # Assumptions / Tweaks strip
         self.notes_label = tk.Label(
             right_pane,
@@ -1096,11 +1190,22 @@ class PromptSpeakApp(tk.Tk):
         )
 
     def refresh_header_state(self) -> None:
-        self.model_badge.configure(text=self.config_obj.model)
-        if self.config_obj.api_key:
+        pkey = self.config_obj.provider
+        meta = PROVIDERS.get(pkey, PROVIDERS["gemini"])
+        self.model_badge.configure(text=f"{pkey}: {self.config_obj.model}")
+        if not meta.get("requires_key", True):
+            self.key_badge.configure(text="Free / no key needed", fg=COLORS["success"])
+        elif self.config_obj.api_key:
             self.key_badge.configure(text="API key configured", fg=COLORS["success"])
         else:
-            self.key_badge.configure(text="No API key set", fg=COLORS["warning"])
+            self.key_badge.configure(text="No API key set (or switch to Built-in Free)", fg=COLORS["warning"])
+
+    def _copy_and_open_service(self, name: str, url: str) -> None:
+        text = self.output_text.get("1.0", "end").strip()
+        if text:
+            self.copy_to_clipboard(text)
+        webbrowser.open(url)
+        self.set_status(f"Opened {name} (prompt copied to clipboard — just paste!).", COLORS["success"])
 
     def _on_controls_changed(self, _event=None) -> None:
         self.config_obj.preset = self.preset_var.get()
@@ -1158,7 +1263,8 @@ class PromptSpeakApp(tk.Tk):
             self._stop_recording_and_process()
 
     def _start_recording(self) -> None:
-        if not self.config_obj.api_key:
+        meta = PROVIDERS.get(self.config_obj.provider, PROVIDERS["gemini"])
+        if meta.get("requires_key", True) and not self.config_obj.api_key:
             self._open_settings()
             return
         try:
@@ -1201,28 +1307,28 @@ class PromptSpeakApp(tk.Tk):
         preset = self.preset_var.get()
         target_ai = self.target_var.get()
         mode = self.mode_var.get()
+        provider = self.config_obj.provider
         api_key = self.config_obj.api_key
         model = self.config_obj.model
         custom = self.config_obj.custom_instructions
+        base_url = self.config_obj.custom_base_url
 
         def worker() -> None:
             try:
+                result = generate_prompt_from_audio(
+                    provider=provider,
+                    api_key=api_key,
+                    model=model,
+                    audio_bytes=wav_bytes,
+                    preset=preset,
+                    target_ai=target_ai,
+                    custom_instructions=custom,
+                    custom_base_url=base_url,
+                    mode=mode,
+                )
                 if mode == "Quick Note":
-                    result = audio_to_note(
-                        api_key=api_key,
-                        model=model,
-                        wav_bytes=wav_bytes,
-                    )
                     self.after(0, lambda: self._on_note_audio_success(result))
                 else:
-                    result = audio_to_prompt(
-                        api_key=api_key,
-                        model=model,
-                        wav_bytes=wav_bytes,
-                        preset=preset,
-                        target_ai=target_ai,
-                        custom_instructions=custom,
-                    )
                     self.after(0, lambda: self._on_generation_success(result, preset, target_ai))
             except Exception as exc:
                 self.after(0, lambda: self._on_generation_error(exc))
@@ -1232,7 +1338,8 @@ class PromptSpeakApp(tk.Tk):
     def generate_from_text(self) -> None:
         if self._busy or self.recorder.is_recording:
             return
-        if not self.config_obj.api_key:
+        meta = PROVIDERS.get(self.config_obj.provider, PROVIDERS["gemini"])
+        if meta.get("requires_key", True) and not self.config_obj.api_key:
             self._open_settings()
             return
 
@@ -1243,23 +1350,27 @@ class PromptSpeakApp(tk.Tk):
             return
 
         self._set_busy(True)
-        self.set_status(f"Polishing your prompt with {self.config_obj.model}...", COLORS["accent"])
+        self.set_status(f"Polishing your prompt with {self.config_obj.provider}/{self.config_obj.model}...", COLORS["accent"])
 
         preset = self.preset_var.get()
         target_ai = self.target_var.get()
+        provider = self.config_obj.provider
         api_key = self.config_obj.api_key
         model = self.config_obj.model
         custom = self.config_obj.custom_instructions
+        base_url = self.config_obj.custom_base_url
 
         def worker() -> None:
             try:
-                result = text_to_prompt(
+                result = generate_prompt_from_text(
+                    provider=provider,
                     api_key=api_key,
                     model=model,
                     raw_text=raw_text,
                     preset=preset,
                     target_ai=target_ai,
                     custom_instructions=custom,
+                    custom_base_url=base_url,
                 )
                 self.after(0, lambda: self._on_generation_success(result, preset, target_ai))
             except Exception as exc:

@@ -11,11 +11,79 @@ from pathlib import Path
 from typing import Any
 
 
-AVAILABLE_MODELS = [
-    "gemini-3.5-flash-lite",
-    "gemini-2.5-flash",
-    "gemini-2.5-pro",
-    "gemini-2.0-flash",
+PROVIDERS = {
+    "gemini": {
+        "label": "Google Gemini (Free Tier — Voice + Text)",
+        "default_model": "gemini-3.5-flash-lite",
+        "models": [
+            "gemini-3.5-flash-lite",
+            "gemini-2.5-flash",
+            "gemini-2.5-pro",
+            "gemini-2.0-flash",
+        ],
+        "key_url": "https://aistudio.google.com/",
+        "requires_key": True,
+        "supports_audio": True,
+    },
+    "groq": {
+        "label": "Groq (Free Tier — Llama + Whisper Voice)",
+        "default_model": "llama-3.3-70b-versatile",
+        "models": [
+            "llama-3.3-70b-versatile",
+            "llama-3.1-8b-instant",
+            "qwen/qwen3-32b",
+        ],
+        "base_url": "https://api.groq.com/openai/v1",
+        "key_url": "https://console.groq.com/keys",
+        "requires_key": True,
+        "supports_audio": True,
+    },
+    "openrouter": {
+        "label": "OpenRouter (Free Models — Text)",
+        "default_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "models": [
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-r1:free",
+            "google/gemma-3-27b-it:free",
+        ],
+        "base_url": "https://openrouter.ai/api/v1",
+        "key_url": "https://openrouter.ai/keys",
+        "requires_key": True,
+        "supports_audio": False,
+    },
+    "ollama": {
+        "label": "Ollama / Local OpenAI-Compatible (100% Free Local)",
+        "default_model": "llama3.2",
+        "models": [
+            "llama3.2",
+            "qwen2.5:7b",
+            "mistral",
+            "deepseek-r1:8b",
+        ],
+        "base_url": "http://127.0.0.1:11434/v1",
+        "key_url": "https://ollama.com/",
+        "requires_key": False,
+        "supports_audio": False,
+    },
+    "offline": {
+        "label": "Built-in Free Formatter (No API Key Needed)",
+        "default_model": "builtin-offline",
+        "models": ["builtin-offline"],
+        "key_url": "",
+        "requires_key": False,
+        "supports_audio": False,
+    },
+}
+
+AVAILABLE_MODELS = PROVIDERS["gemini"]["models"]
+
+FREE_SERVICES = [
+    ("Freebuff", "https://freebuff.com/"),
+    ("Gemini", "https://gemini.google.com/"),
+    ("ChatGPT", "https://chatgpt.com/"),
+    ("Claude", "https://claude.ai/"),
+    ("DeepSeek", "https://chat.deepseek.com/"),
+    ("Perplexity", "https://www.perplexity.ai/"),
 ]
 
 PRESETS = {
@@ -49,6 +117,7 @@ PRESETS = {
 
 TARGET_AIS = [
     "Any AI Assistant",
+    "Freebuff (Free Coding Agent)",
     "Coding Agent (Antigravity / Cursor / Claude)",
     "ChatGPT / Gemini Chat",
     "Image / Video Generator",
@@ -90,8 +159,10 @@ def get_config_dir() -> Path:
 
 @dataclass
 class AppConfig:
+    provider: str = "gemini"
     api_key: str = ""
     model: str = "gemini-3.5-flash-lite"
+    custom_base_url: str = ""
     preset: str = "General"
     target_ai: str = "Any AI Assistant"
     auto_copy: bool = True
@@ -110,8 +181,17 @@ class AppConfig:
         valid_fields = {f.name for f in cls.__dataclass_fields__.values()}
         filtered = {k: v for k, v in data.items() if k in valid_fields}
         cfg = cls(**filtered)
+        if cfg.provider not in PROVIDERS:
+            cfg.provider = "gemini"
         if not cfg.api_key:
-            cfg.api_key = os.environ.get("GEMINI_API_KEY", "").strip()
+            env_map = {
+                "gemini": "GEMINI_API_KEY",
+                "groq": "GROQ_API_KEY",
+                "openrouter": "OPENROUTER_API_KEY",
+            }
+            env_var = env_map.get(cfg.provider)
+            if env_var:
+                cfg.api_key = os.environ.get(env_var, "").strip()
         if cfg.preset not in PRESETS:
             cfg.preset = "General"
         if cfg.target_ai not in TARGET_AIS:

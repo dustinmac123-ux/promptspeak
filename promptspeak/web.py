@@ -12,14 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
 from . import __version__
-from .config import AVAILABLE_MODELS, PRESETS, TARGET_AIS, AppConfig, HistoryStore, NotesStore
-from .gemini_client import (
-    GeminiError,
-    audio_to_note,
-    audio_to_prompt,
-    test_api_key,
-    text_to_prompt,
-)
+from .config import AVAILABLE_MODELS, FREE_SERVICES, PRESETS, PROVIDERS, TARGET_AIS, AppConfig, HistoryStore, NotesStore
+from .gemini_client import GeminiError
+from .providers import generate_prompt_from_audio, generate_prompt_from_text, test_provider_connection
 
 MAX_JSON_BYTES = 512 * 1024  # 512 KB for normal JSON API requests
 MAX_AUDIO_JSON_BYTES = 28 * 1024 * 1024  # ~20 MB audio after base64 overhead
@@ -981,8 +976,10 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
 
     def _public_config(self, cfg: AppConfig) -> dict[str, Any]:
         return {
+            "provider": cfg.provider,
             "has_api_key": bool(cfg.api_key),
             "model": cfg.model,
+            "custom_base_url": cfg.custom_base_url,
             "preset": cfg.preset,
             "target_ai": cfg.target_ai,
             "auto_copy": cfg.auto_copy,
@@ -1011,6 +1008,8 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
                     "presets": list(PRESETS.keys()),
                     "target_ais": TARGET_AIS,
                     "models": AVAILABLE_MODELS,
+                    "providers": PROVIDERS,
+                    "free_services": [{"name": n, "url": u} for n, u in FREE_SERVICES],
                 }
             )
             return
@@ -1034,30 +1033,36 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
             cfg = AppConfig.load()
 
             if self.path == "/api/config":
-                for field_name in ("api_key", "model", "preset", "target_ai", "auto_copy", "custom_instructions"):
+                for field_name in ("provider", "api_key", "model", "custom_base_url", "preset", "target_ai", "auto_copy", "custom_instructions"):
                     if field_name in body:
                         setattr(cfg, field_name, body[field_name])
+                if cfg.provider not in PROVIDERS:
+                    cfg.provider = "gemini"
                 cfg.save()
                 self._send_json({"config": self._public_config(cfg)})
                 return
 
             if self.path == "/api/test-key":
+                provider = str(body.get("provider") or cfg.provider).strip()
                 key = str(body.get("api_key") or cfg.api_key).strip()
                 model = str(body.get("model") or cfg.model).strip()
-                msg = test_api_key(key, model)
+                base_url = str(body.get("custom_base_url") or cfg.custom_base_url).strip()
+                msg = test_provider_connection(provider, key, model, base_url)
                 self._send_json({"message": msg})
                 return
 
             if self.path == "/api/text-to-prompt":
                 preset = str(body.get("preset") or cfg.preset)
                 target_ai = str(body.get("target_ai") or cfg.target_ai)
-                res = text_to_prompt(
+                res = generate_prompt_from_text(
+                    provider=cfg.provider,
                     api_key=cfg.api_key,
                     model=cfg.model,
                     raw_text=str(body.get("text", "")),
                     preset=preset,
                     target_ai=target_ai,
                     custom_instructions=cfg.custom_instructions,
+                    custom_base_url=cfg.custom_base_url,
                 )
                 HistoryStore().add(res.title, preset, target_ai, res.transcript, res.prompt, res.assumptions)
                 self._send_json(asdict(res))
@@ -1070,19 +1075,21 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
                 preset = str(body.get("preset") or cfg.preset)
                 target_ai = str(body.get("target_ai") or cfg.target_ai)
 
+                res = generate_prompt_from_audio(
+                    provider=cfg.provider,
+                    api_key=cfg.api_key,
+                    model=cfg.model,
+                    audio_bytes=audio_bytes,
+                    preset=preset,
+                    target_ai=target_ai,
+                    custom_instructions=cfg.custom_instructions,
+                    custom_base_url=cfg.custom_base_url,
+                    mime_type=mime,
+                    mode=mode,
+                )
                 if mode == "Quick Note":
-                    res = audio_to_note(cfg.api_key, cfg.model, audio_bytes, mime_type=mime)
                     NotesStore().add(res.title, res.prompt or res.transcript)
                 else:
-                    res = audio_to_prompt(
-                        api_key=cfg.api_key,
-                        model=cfg.model,
-                        wav_bytes=audio_bytes,
-                        preset=preset,
-                        target_ai=target_ai,
-                        custom_instructions=cfg.custom_instructions,
-                        mime_type=mime,
-                    )
                     HistoryStore().add(res.title, preset, target_ai, res.transcript, res.prompt, res.assumptions)
                 self._send_json(asdict(res))
                 return

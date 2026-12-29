@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest import mock
 
 from promptspeak.audio import _compute_rms_level, detect_backend, pcm_to_wav_bytes, validate_device_name
-from promptspeak.config import PRESETS, AppConfig, HistoryStore, NotesStore, get_config_dir
+from promptspeak.config import FREE_SERVICES, PRESETS, PROVIDERS, TARGET_AIS, AppConfig, HistoryStore, NotesStore, get_config_dir
 from promptspeak.gemini_client import (
     GeminiError,
     _build_system_instruction,
@@ -25,6 +25,12 @@ from promptspeak.gemini_client import (
     audio_to_prompt,
     test_api_key,
     text_to_prompt,
+)
+from promptspeak.providers import (
+    generate_prompt_from_text,
+    offline_format_prompt,
+    test_provider_connection,
+    validate_base_url,
 )
 from promptspeak.web import CSRF_TOKEN, PromptSpeakHandler
 
@@ -363,6 +369,64 @@ class SecurityInputValidationTests(unittest.TestCase):
 
         self.assertIn("Content-Security-Policy", docs_html)
         self.assertIn('name="referrer" content="no-referrer"', docs_html)
+
+
+class FreeProvidersAndFreebuffTests(unittest.TestCase):
+    def test_freebuff_target_and_launcher_registered(self) -> None:
+        self.assertIn("Freebuff (Free Coding Agent)", TARGET_AIS)
+        svc_names = [name for name, _ in FREE_SERVICES]
+        self.assertIn("Freebuff", svc_names)
+        self.assertIn("groq", PROVIDERS)
+        self.assertIn("openrouter", PROVIDERS)
+        self.assertIn("ollama", PROVIDERS)
+        self.assertIn("offline", PROVIDERS)
+
+    def test_offline_formatter_works_without_api_key(self) -> None:
+        res = offline_format_prompt(
+            "um i want to build a steam deck battery monitor in python",
+            "Coding / App",
+            "Freebuff (Free Coding Agent)",
+            "Prefer Linux stdlib",
+        )
+        self.assertIn("Freebuff (Free Coding Agent)", res.prompt)
+        self.assertIn("Prefer Linux stdlib", res.prompt)
+        self.assertIn("Built-in Free", test_provider_connection("offline", "", "builtin-offline"))
+
+    @mock.patch("urllib.request.urlopen")
+    def test_openai_compatible_free_providers(self, mock_urlopen: mock.MagicMock) -> None:
+        fake_oai = {
+            "choices": [
+                {
+                    "message": {
+                        "content": json.dumps(
+                            {
+                                "title": "Freebuff Refactor",
+                                "transcript": "clean up my router",
+                                "prompt": "Refactor the router module cleanly.",
+                                "assumptions": [],
+                            }
+                        )
+                    }
+                }
+            ]
+        }
+        mock_urlopen.return_value = _FakeHTTPResponse(fake_oai)
+        res = generate_prompt_from_text(
+            provider="openrouter",
+            api_key="or-key",
+            model="meta-llama/llama-3.3-70b-instruct:free",
+            raw_text="clean up my router",
+            preset="Coding / App",
+            target_ai="Freebuff (Free Coding Agent)",
+        )
+        self.assertEqual(res.title, "Freebuff Refactor")
+
+    def test_validate_base_url_blocks_ssrf_schemes_and_private_http(self) -> None:
+        self.assertEqual(validate_base_url("https://api.groq.com/openai/v1/"), "https://api.groq.com/openai/v1")
+        self.assertEqual(validate_base_url("http://127.0.0.1:11434/v1"), "http://127.0.0.1:11434/v1")
+        for bad in ("file:///etc/passwd", "http://169.254.169.254/latest/meta-data", "http://10.0.0.1/v1", "ftp://example.com"):
+            with self.assertRaises(GeminiError):
+                validate_base_url(bad)
 
 
 if __name__ == "__main__":
