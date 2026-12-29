@@ -1,5 +1,7 @@
 # PromptSpeak
 
+**Try it live in your browser (no install needed):** https://dustinmac123-ux.github.io/promptspeak/
+
 Turn rambling spoken thoughts, quick voice memos, or messy keyboard notes into clean, structured, ready-to-paste AI prompts—powered by the **Gemini API**.
 
 Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**, with **zero external Python dependencies required on Linux**. Run it either as a **native desktop window** or as a **local browser web app**.

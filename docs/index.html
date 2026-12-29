@@ -1,0 +1,1020 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
+  <style>
+    :root {
+      --bg: #11131a;
+      --surface: #1a1d28;
+      --surface-alt: #222636;
+      --border: #2e344b;
+      --text: #e6eaf5;
+      --muted: #9aa4bf;
+      --accent: #6c8cff;
+      --accent-hover: #85a0ff;
+      --record: #e05263;
+      --record-hover: #f06878;
+      --success: #3ddc97;
+      --warning: #f5b841;
+      --input-bg: #151822;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 1.25rem;
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      background: var(--surface-alt);
+      color: var(--accent);
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.78rem;
+      font-weight: 700;
+      padding: 4px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .key-status {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .key-status.ok { color: var(--success); }
+    .key-status.warn { color: var(--warning); }
+    .hdr-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    a.repo-link {
+      color: var(--muted);
+      text-decoration: none;
+      font-size: 0.85rem;
+      padding: 6px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    a.repo-link:hover { color: var(--text); border-color: var(--accent); }
+    button {
+      font: inherit;
+      border: none;
+      border-radius: 8px;
+      padding: 8px 14px;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.08s ease;
+      font-weight: 600;
+      font-size: 0.9rem;
+    }
+    button:active { transform: translateY(1px); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-secondary {
+      background: var(--surface-alt);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .btn-secondary:hover { background: var(--border); }
+    .btn-primary {
+      background: var(--accent);
+      color: #fff;
+    }
+    .btn-primary:hover { background: var(--accent-hover); }
+    .btn-success {
+      background: var(--success);
+      color: #0b1410;
+    }
+    .btn-success:hover { background: #5ae8aa; }
+    .btn-record {
+      background: var(--record);
+      color: #fff;
+      font-size: 1rem;
+      padding: 12px 20px;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      white-space: nowrap;
+    }
+    .btn-record:hover { background: var(--record-hover); }
+    .btn-record.recording {
+      background: var(--warning);
+      color: #11131a;
+      box-shadow: 0 0 0 3px rgba(245, 184, 65, 0.25);
+    }
+    .btn-danger {
+      background: var(--surface-alt);
+      color: var(--record);
+      border: 1px solid var(--border);
+    }
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 14px 20px 18px;
+      gap: 12px;
+      min-height: 0;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      font-size: 0.9rem;
+    }
+    .ctrl-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--muted);
+    }
+    select, input[type="text"], input[type="password"] {
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font: inherit;
+    }
+    select:focus, input:focus, textarea:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+    .auto-copy {
+      margin-left: auto;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--text);
+      cursor: pointer;
+      user-select: none;
+    }
+    .rec-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .meter-wrap {
+      flex: 1;
+      min-width: 240px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .meter-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      font-size: 0.9rem;
+    }
+    #statusText { color: var(--muted); }
+    #timerText {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-weight: 700;
+    }
+    .meter-track {
+      height: 12px;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--success);
+      transition: width 0.06s linear, background 0.12s ease;
+    }
+    .panes {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      min-height: 360px;
+    }
+    @media (max-width: 780px) {
+      .panes { grid-template-columns: 1fr; }
+    }
+    .pane {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      min-height: 280px;
+    }
+    .pane-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+    }
+    .pane-title {
+      font-weight: 700;
+      font-size: 0.98rem;
+    }
+    .pane-title.output { color: var(--success); }
+    textarea {
+      flex: 1;
+      width: 100%;
+      resize: none;
+      background: var(--input-bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      font: 0.98rem/1.5 Inter, system-ui, sans-serif;
+    }
+    .pane-footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    .footer-btns {
+      display: flex;
+      gap: 8px;
+    }
+    .notes-strip {
+      font-size: 0.84rem;
+      color: var(--muted);
+      min-height: 1.2em;
+    }
+    footer {
+      padding: 8px 20px 14px;
+      text-align: center;
+      font-size: 0.8rem;
+      color: var(--muted);
+    }
+    footer a { color: var(--accent); text-decoration: none; }
+    footer a:hover { text-decoration: underline; }
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 12, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 50;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      width: 100%;
+      max-width: 680px;
+      max-height: 85vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .modal-hdr {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .modal-hdr h2 { margin: 0; font-size: 1.15rem; }
+    .modal-body {
+      padding: 16px 18px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .modal-ftr {
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+    }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 0.85rem; color: var(--muted); }
+    .row { display: flex; gap: 8px; }
+    .row input { flex: 1; }
+    .list-item {
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+    .list-item h4 { margin: 0 0 4px; font-size: 0.95rem; }
+    .list-item p { margin: 0; font-size: 0.84rem; color: var(--muted); white-space: pre-wrap; }
+    .item-actions { display: flex; gap: 6px; flex-shrink: 0; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>PromptSpeak</h1>
+      <span class="badge" id="modelBadge">gemini-2.5-flash</span>
+      <span class="key-status" id="keyBadge">No API key set (click Settings)</span>
+    </div>
+    <div class="hdr-actions">
+      <a class="repo-link" href="https://github.com/dustinmac123-ux/promptspeak" target="_blank" rel="noopener">Desktop App / GitHub</a>
+      <button class="btn-secondary" id="notesBtn">Notes</button>
+      <button class="btn-secondary" id="historyBtn">History</button>
+      <button class="btn-primary" id="settingsBtn">Settings</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="controls">
+      <label class="ctrl-group">
+        Mode:
+        <select id="modeSelect">
+          <option value="AI Prompt">AI Prompt</option>
+          <option value="Quick Note">Quick Note</option>
+        </select>
+      </label>
+      <label class="ctrl-group">
+        Style:
+        <select id="presetSelect"></select>
+      </label>
+      <label class="ctrl-group">
+        Target AI:
+        <select id="targetSelect"></select>
+      </label>
+      <label class="auto-copy">
+        <input type="checkbox" id="autoCopyCheck" checked />
+        Auto-copy prompt
+      </label>
+    </section>
+
+    <section class="rec-card">
+      <button class="btn-record" id="recordBtn">● Start Recording (F9)</button>
+      <div class="meter-wrap">
+        <div class="meter-top">
+          <span id="statusText">Ready — speak with F9 or type your thoughts below (Ctrl+Enter for prompt, Ctrl+S for note).</span>
+          <span id="timerText">00:00</span>
+        </div>
+        <div class="meter-track"><div class="meter-fill" id="meterFill"></div></div>
+      </div>
+    </section>
+
+    <section class="panes">
+      <div class="pane">
+        <div class="pane-header">
+          <span class="pane-title">Your Thoughts (Voice Transcript or Keyboard)</span>
+          <button class="btn-secondary" id="clearInputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear</button>
+        </div>
+        <textarea id="inputText" placeholder="Speak with F9 or type messy thoughts, ideas, or notes here..."></textarea>
+        <div class="pane-footer">
+          <span class="hint">Ctrl+Enter: Prompt &nbsp;•&nbsp; Ctrl+S: Save Note (works offline)</span>
+          <div class="footer-btns">
+            <button class="btn-primary" id="generateBtn">Generate Prompt</button>
+            <button class="btn-secondary" id="saveNoteBtn">Save Note</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="pane">
+        <div class="pane-header">
+          <span class="pane-title output">Optimized AI Prompt</span>
+          <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
+        </div>
+        <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
+        <div class="notes-strip" id="assumptionsStrip"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    100% client-side — your Gemini API key, notes, and history stay privately in your browser.
+    Get a free key at <a href="https://aistudio.google.com/" target="_blank" rel="noopener">aistudio.google.com</a>.
+  </footer>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2>Settings</h2>
+        <button class="btn-secondary" onclick="closeModal('settingsModal')">Close</button>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>Gemini API Key (stored only in your browser — free at aistudio.google.com)</label>
+          <div class="row">
+            <input type="password" id="apiKeyInput" placeholder="AIza..." />
+            <button class="btn-secondary" id="toggleKeyBtn">Show</button>
+            <button class="btn-primary" id="testKeyBtn">Test Key</button>
+          </div>
+          <span class="hint" id="testKeyStatus"></span>
+        </div>
+        <div class="field">
+          <label>Gemini Model</label>
+          <select id="modelSelect"></select>
+        </div>
+        <div class="field">
+          <label>Personal Context / Always-Include Instructions (optional)</label>
+          <textarea id="customInstructionsInput" rows="4" placeholder="e.g., I am a Linux user on Steam Deck and prefer Python."></textarea>
+        </div>
+      </div>
+      <div class="modal-ftr">
+        <button class="btn-secondary" onclick="closeModal('settingsModal')">Cancel</button>
+        <button class="btn-success" id="saveSettingsBtn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Notes Modal -->
+  <div class="modal-backdrop" id="notesModal">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2>Saved Notes (Browser Local)</h2>
+        <button class="btn-secondary" onclick="closeModal('notesModal')">Close</button>
+      </div>
+      <div class="modal-body" id="notesList"></div>
+    </div>
+  </div>
+
+  <!-- History Modal -->
+  <div class="modal-backdrop" id="historyModal">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2>Recent Prompts</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-danger" id="clearHistoryBtn">Clear All</button>
+          <button class="btn-secondary" onclick="closeModal('historyModal')">Close</button>
+        </div>
+      </div>
+      <div class="modal-body" id="historyList"></div>
+    </div>
+  </div>
+
+  <script>
+    const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+    const STORAGE_KEYS = {
+      config: 'promptspeak_config_v1',
+      notes: 'promptspeak_notes_v1',
+      history: 'promptspeak_history_v1',
+    };
+
+    const AVAILABLE_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+    const PRESETS = {
+      'General': "Turn the user's spoken request into a clear, direct, well-structured prompt with an explicit goal, relevant context, constraints, and desired output format.",
+      'Coding / App': "Turn the user's spoken idea into a crisp software engineering prompt. Include the goal, target platform/stack if mentioned, key features, edge cases, and expected deliverables so a coding AI can start building immediately.",
+      'Debugging': "Turn the user's spoken issue into a clear troubleshooting prompt. Organize what they are trying to do, what is going wrong, environment details, and ask for root-cause diagnosis plus concrete fix steps.",
+      'Brainstorm / Creative': "Turn the user's spoken thoughts into an inspiring, structured brainstorming prompt that preserves their vibe and creative intent while asking for diverse, concrete ideas.",
+      'Step-by-Step Plan': "Turn the user's spoken goal into a planning prompt asking for a phased, actionable step-by-step plan with milestones, tradeoffs, and first steps.",
+      'Ultra-Concise': "Distill the user's spoken thoughts into the shortest, sharpest single-paragraph prompt possible without losing any important detail or constraint.",
+    };
+    const TARGET_AIS = [
+      'Any AI Assistant',
+      'Coding Agent (Antigravity / Cursor / Claude)',
+      'ChatGPT / Gemini Chat',
+      'Image / Video Generator',
+    ];
+
+    const defaultConfig = {
+      api_key: '',
+      model: 'gemini-2.5-flash',
+      preset: 'General',
+      target_ai: 'Any AI Assistant',
+      auto_copy: true,
+      custom_instructions: '',
+    };
+
+    let state = {
+      config: loadJSON(STORAGE_KEYS.config, defaultConfig),
+      recording: false,
+      mediaRecorder: null,
+      chunks: [],
+      stream: null,
+      audioCtx: null,
+      analyser: null,
+      recStart: 0,
+      timerId: null,
+      rafId: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function loadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return structuredClone(fallback);
+        const parsed = JSON.parse(raw);
+        return Array.isArray(fallback) ? (Array.isArray(parsed) ? parsed : []) : { ...fallback, ...parsed };
+      } catch {
+        return structuredClone(fallback);
+      }
+    }
+
+    function saveJSON(key, value) {
+      localStorage.setItem(key, JSON.stringify(value));
+    }
+
+    function nowStamp() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function setStatus(msg, colorVar = '--muted') {
+      const el = $('statusText');
+      el.textContent = msg;
+      el.style.color = `var(${colorVar})`;
+    }
+
+    function openModal(id) { $(id).classList.add('open'); }
+    function closeModal(id) { $(id).classList.remove('open'); }
+
+    function buildSystemInstruction(preset, targetAi, custom) {
+      const guide = PRESETS[preset] || PRESETS['General'];
+      const extra = custom && custom.trim()
+        ? `\nAdditional user preferences to always respect:\n${custom.trim()}\n`
+        : '';
+      return `You are PromptSpeak, an expert prompt engineer who listens to a user's natural, unfiltered spoken thoughts and rewrites them into the clearest, most effective prompt for an AI assistant.
+
+Your job:
+1. Understand what the user truly means—even if they ramble, pause, backtrack, or self-correct. Always honor their latest self-corrections.
+2. Produce a clean, ready-to-paste prompt written in the user's voice (first-person "I" / direct imperative) that another AI can execute accurately without needing to guess or read between the lines.
+3. Never invent fake requirements the user didn't imply. If something important is ambiguous, either keep it open concisely or list it briefly in "assumptions".
+4. Do NOT wrap the final prompt in extra meta-commentary like "Here is your prompt:". The "prompt" field must be 100% ready to paste directly into an AI chat.
+
+Selected Style Preset (${preset}):
+${guide}
+
+Target AI Context:
+${targetAi}
+${extra}
+Return ONLY valid JSON matching this exact schema:
+{
+  "title": "Short 3-6 word summary title",
+  "transcript": "Faithful transcription of what the user said (or the cleaned input text)",
+  "prompt": "The polished, well-structured AI prompt ready to copy and paste",
+  "assumptions": ["Optional short note on any assumption or detail the user might want to tweak (0 to 3 items)"]
+}`;
+    }
+
+    async function callGemini(apiKey, model, payload) {
+      if (!apiKey || !apiKey.trim()) {
+        throw new Error('No Gemini API key configured. Open Settings and paste your free key from aistudio.google.com.');
+      }
+      const url = `${API_BASE}/${encodeURIComponent(model.trim())}:generateContent`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey.trim(),
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg = (data && data.error && data.error.message) || `HTTP ${res.status}`;
+        if (res.status === 429) throw new Error('Gemini rate limit or quota reached (429). Wait a moment and try again.');
+        throw new Error(`Gemini API error (${res.status}): ${msg}`);
+      }
+      return data;
+    }
+
+    function parseGeminiResult(data, fallbackTranscript = '') {
+      const parts = (((data.candidates || [])[0] || {}).content || {}).parts || [];
+      let text = parts.map((p) => p.text || '').join('').trim();
+      if (!text) throw new Error('Gemini returned an empty response.');
+      if (text.startsWith('```')) {
+        const lines = text.split('\n');
+        if (lines[0].startsWith('```')) lines.shift();
+        if (lines.length && lines[lines.length - 1].trim() === '```') lines.pop();
+        text = lines.join('\n').trim();
+      }
+      try {
+        const parsed = JSON.parse(text);
+        return {
+          title: String(parsed.title || 'Generated Prompt').trim(),
+          transcript: String(parsed.transcript || fallbackTranscript).trim(),
+          prompt: String(parsed.prompt || '').trim(),
+          assumptions: Array.isArray(parsed.assumptions) ? parsed.assumptions.map(String).filter(Boolean) : [],
+        };
+      } catch {
+        return { title: 'Generated Prompt', transcript: fallbackTranscript, prompt: text, assumptions: [] };
+      }
+    }
+
+    function addHistory(entry) {
+      const items = loadJSON(STORAGE_KEYS.history, []);
+      items.unshift({ timestamp: nowStamp(), ...entry });
+      saveJSON(STORAGE_KEYS.history, items.slice(0, 50));
+    }
+
+    function addNote(title, content) {
+      const notes = loadJSON(STORAGE_KEYS.notes, []);
+      const cleanTitle = (title || '').trim() || (content.trim().split('\n')[0] || 'Quick Note').slice(0, 48);
+      const item = { id: String(Date.now()) + Math.random().toString(16).slice(2, 6), timestamp: nowStamp(), title: cleanTitle, content: content.trim() };
+      notes.unshift(item);
+      saveJSON(STORAGE_KEYS.notes, notes);
+      return item;
+    }
+
+    function initUI() {
+      $('presetSelect').innerHTML = Object.keys(PRESETS).map((p) => `<option value="${p}">${p}</option>`).join('');
+      $('targetSelect').innerHTML = TARGET_AIS.map((t) => `<option value="${t}">${t}</option>`).join('');
+      $('modelSelect').innerHTML = AVAILABLE_MODELS.map((m) => `<option value="${m}">${m}</option>`).join('');
+
+      $('presetSelect').value = state.config.preset;
+      $('targetSelect').value = state.config.target_ai;
+      $('autoCopyCheck').checked = !!state.config.auto_copy;
+      $('modelSelect').value = state.config.model;
+      $('apiKeyInput').value = state.config.api_key || '';
+      $('customInstructionsInput').value = state.config.custom_instructions || '';
+      refreshBadges();
+    }
+
+    function refreshBadges() {
+      $('modelBadge').textContent = state.config.model;
+      const kb = $('keyBadge');
+      if (state.config.api_key) {
+        kb.textContent = 'API key configured';
+        kb.className = 'key-status ok';
+      } else {
+        kb.textContent = 'No API key set (click Settings)';
+        kb.className = 'key-status warn';
+      }
+    }
+
+    function saveControlPrefs() {
+      state.config.preset = $('presetSelect').value;
+      state.config.target_ai = $('targetSelect').value;
+      state.config.auto_copy = $('autoCopyCheck').checked;
+      saveJSON(STORAGE_KEYS.config, state.config);
+    }
+
+    async function copyText(text) {
+      if (!text) return;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        $('outputText').select();
+        document.execCommand('copy');
+      }
+      const btn = $('copyBtn');
+      const orig = 'Copy Prompt (Ctrl+Shift+C)';
+      btn.textContent = 'Copied!';
+      setTimeout(() => (btn.textContent = orig), 1500);
+    }
+
+    function applyResult(res, isNote = false) {
+      if (res.transcript) $('inputText').value = res.transcript;
+      $('outputText').value = res.prompt || '';
+      $('assumptionsStrip').textContent = (res.assumptions && res.assumptions.length)
+        ? 'Notes / tweaks: ' + res.assumptions.join('  •  ')
+        : '';
+      if ($('autoCopyCheck').checked && res.prompt) {
+        copyText(res.prompt);
+        setStatus((isNote ? 'Note saved & copied — ' : 'Done — ') + `"${res.title}" copied!`, '--success');
+      } else {
+        setStatus((isNote ? 'Note saved — ' : 'Done — ') + `"${res.title}" ready.`, '--success');
+      }
+    }
+
+    async function generateFromText() {
+      const raw = $('inputText').value.trim();
+      if (!raw) {
+        setStatus('Type your thoughts on the left or press F9 to speak first.', '--warning');
+        $('inputText').focus();
+        return;
+      }
+      if (!state.config.api_key) {
+        openModal('settingsModal');
+        return;
+      }
+      $('generateBtn').disabled = true;
+      setStatus(`Polishing your prompt with ${state.config.model}...`, '--accent');
+      try {
+        const preset = $('presetSelect').value;
+        const targetAi = $('targetSelect').value;
+        const data = await callGemini(state.config.api_key, state.config.model, {
+          systemInstruction: { parts: [{ text: buildSystemInstruction(preset, targetAi, state.config.custom_instructions) }] },
+          contents: [{ role: 'user', parts: [{ text: 'Rewrite my rough notes below into the best possible AI prompt according to the instructions:\n\n' + raw }] }],
+          generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+        });
+        const res = parseGeminiResult(data, raw);
+        addHistory({ ...res, preset, target_ai: targetAi });
+        applyResult(res);
+      } catch (err) {
+        setStatus(err.message, '--record');
+      } finally {
+        $('generateBtn').disabled = false;
+      }
+    }
+
+    function saveQuickNote() {
+      const content = $('inputText').value.trim();
+      if (!content) {
+        setStatus('Type or record a note first.', '--warning');
+        $('inputText').focus();
+        return;
+      }
+      const saved = addNote('', content);
+      setStatus(`Saved note in browser: "${saved.title}"`, '--success');
+    }
+
+    async function toggleRecording() {
+      if (state.recording) {
+        stopRecording();
+        return;
+      }
+      if (!state.config.api_key) {
+        openModal('settingsModal');
+        return;
+      }
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        state.stream = stream;
+        state.chunks = [];
+        const mime = MediaRecorder.isTypeSupported('audio/webm') ? 'audio/webm' : '';
+        const mr = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
+        state.mediaRecorder = mr;
+        mr.ondataavailable = (e) => { if (e.data.size > 0) state.chunks.push(e.data); };
+        mr.onstop = handleRecordingStopped;
+        mr.start();
+        state.recording = true;
+        state.recStart = Date.now();
+
+        const btn = $('recordBtn');
+        btn.classList.add('recording');
+        btn.textContent = '■ Stop & Generate (F9)';
+        setStatus('Listening... speak naturally, then press F9 or Stop.', '--success');
+
+        state.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        const src = state.audioCtx.createMediaStreamSource(stream);
+        state.analyser = state.audioCtx.createAnalyser();
+        state.analyser.fftSize = 256;
+        src.connect(state.analyser);
+        const buf = new Uint8Array(state.analyser.fftSize);
+        const drawMeter = () => {
+          if (!state.recording) return;
+          state.analyser.getByteTimeDomainData(buf);
+          let sum = 0;
+          for (let i = 0; i < buf.length; i++) {
+            const v = (buf[i] - 128) / 128;
+            sum += v * v;
+          }
+          const rms = Math.sqrt(sum / buf.length);
+          const pct = Math.min(100, Math.round(Math.sqrt(rms * 3.5) * 100));
+          const fill = $('meterFill');
+          fill.style.width = pct + '%';
+          fill.style.background = pct > 85 ? 'var(--record)' : pct > 55 ? 'var(--warning)' : 'var(--success)';
+          state.rafId = requestAnimationFrame(drawMeter);
+        };
+        drawMeter();
+
+        state.timerId = setInterval(() => {
+          const s = Math.floor((Date.now() - state.recStart) / 1000);
+          $('timerText').textContent = String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0');
+        }, 250);
+      } catch (err) {
+        setStatus('Microphone error: ' + err.message, '--record');
+      }
+    }
+
+    function stopRecording() {
+      state.recording = false;
+      clearInterval(state.timerId);
+      cancelAnimationFrame(state.rafId);
+      $('meterFill').style.width = '0%';
+      const btn = $('recordBtn');
+      btn.classList.remove('recording');
+      btn.textContent = '● Start Recording (F9)';
+      if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') state.mediaRecorder.stop();
+      if (state.stream) state.stream.getTracks().forEach((t) => t.stop());
+      if (state.audioCtx) state.audioCtx.close().catch(() => {});
+    }
+
+    async function handleRecordingStopped() {
+      const mime = ((state.mediaRecorder && state.mediaRecorder.mimeType) || 'audio/webm').split(';')[0];
+      const blob = new Blob(state.chunks, { type: mime });
+      const reader = new FileReader();
+      reader.onloadend = async () => {
+        const b64 = String(reader.result).split(',')[1] || '';
+        setStatus(`Sending voice to ${state.config.model}...`, '--accent');
+        try {
+          const mode = $('modeSelect').value;
+          const preset = $('presetSelect').value;
+          const targetAi = $('targetSelect').value;
+          if (mode === 'Quick Note') {
+            const data = await callGemini(state.config.api_key, state.config.model, {
+              systemInstruction: {
+                parts: [{
+                  text: 'You are PromptSpeak in Quick Note mode. Transcribe the spoken note faithfully and format a clean personal note. Return ONLY JSON: {"title":"Short title","transcript":"Exact transcript","prompt":"Clean note text","assumptions":[]}',
+                }],
+              },
+              contents: [{
+                role: 'user',
+                parts: [
+                  { inlineData: { mimeType: mime, data: b64 } },
+                  { text: 'Transcribe and organize this voice memo into a clean note.' },
+                ],
+              }],
+              generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
+            });
+            const res = parseGeminiResult(data);
+            addNote(res.title, res.prompt || res.transcript);
+            applyResult(res, true);
+          } else {
+            const data = await callGemini(state.config.api_key, state.config.model, {
+              systemInstruction: { parts: [{ text: buildSystemInstruction(preset, targetAi, state.config.custom_instructions) }] },
+              contents: [{
+                role: 'user',
+                parts: [
+                  { inlineData: { mimeType: mime, data: b64 } },
+                  { text: 'Listen to my spoken request in this audio clip, transcribe it accurately, and rewrite it into the best possible AI prompt according to the instructions.' },
+                ],
+              }],
+              generationConfig: { temperature: 0.4, responseMimeType: 'application/json' },
+            });
+            const res = parseGeminiResult(data);
+            addHistory({ ...res, preset, target_ai: targetAi });
+            applyResult(res, false);
+          }
+        } catch (err) {
+          setStatus(err.message, '--record');
+        }
+      };
+      reader.readAsDataURL(blob);
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+
+    function openNotes() {
+      const notes = loadJSON(STORAGE_KEYS.notes, []);
+      const box = $('notesList');
+      if (!notes.length) {
+        box.innerHTML = '<p class="hint">No saved notes yet. Type anything and press Ctrl+S to save a note!</p>';
+      } else {
+        box.innerHTML = notes.map((n) => `
+          <div class="list-item">
+            <div>
+              <h4>${escapeHtml(n.title)} <span class="hint">(${n.timestamp})</span></h4>
+              <p>${escapeHtml(n.content)}</p>
+            </div>
+            <div class="item-actions">
+              <button class="btn-primary" onclick='useNote(${JSON.stringify(n.content)})'>To Prompt</button>
+              <button class="btn-danger" onclick="deleteNote('${n.id}')">Delete</button>
+            </div>
+          </div>
+        `).join('');
+      }
+      openModal('notesModal');
+    }
+
+    window.useNote = (content) => {
+      $('modeSelect').value = 'AI Prompt';
+      $('inputText').value = content;
+      closeModal('notesModal');
+      setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
+    };
+
+    window.deleteNote = (id) => {
+      const notes = loadJSON(STORAGE_KEYS.notes, []).filter((n) => n.id !== id);
+      saveJSON(STORAGE_KEYS.notes, notes);
+      openNotes();
+    };
+
+    function openHistory() {
+      const items = loadJSON(STORAGE_KEYS.history, []);
+      window._histCache = items;
+      const box = $('historyList');
+      if (!items.length) {
+        box.innerHTML = '<p class="hint">No prompt history yet.</p>';
+      } else {
+        box.innerHTML = items.map((h, i) => `
+          <div class="list-item">
+            <div>
+              <h4>${escapeHtml(h.title)} <span class="hint">[${h.timestamp} • ${h.preset}]</span></h4>
+              <p>${escapeHtml(h.prompt)}</p>
+            </div>
+            <div class="item-actions">
+              <button class="btn-success" onclick="copyHistory(${i})">Copy</button>
+            </div>
+          </div>
+        `).join('');
+      }
+      openModal('historyModal');
+    }
+
+    window.copyHistory = (i) => {
+      const item = window._histCache[i];
+      if (!item) return;
+      $('inputText').value = item.transcript || '';
+      $('outputText').value = item.prompt || '';
+      copyText(item.prompt || '');
+      closeModal('historyModal');
+    };
+
+    $('presetSelect').onchange = saveControlPrefs;
+    $('targetSelect').onchange = saveControlPrefs;
+    $('autoCopyCheck').onchange = saveControlPrefs;
+    $('recordBtn').onclick = toggleRecording;
+    $('generateBtn').onclick = generateFromText;
+    $('saveNoteBtn').onclick = saveQuickNote;
+    $('copyBtn').onclick = () => copyText($('outputText').value.trim());
+    $('clearInputBtn').onclick = () => { $('inputText').value = ''; $('inputText').focus(); };
+    $('settingsBtn').onclick = () => openModal('settingsModal');
+    $('notesBtn').onclick = openNotes;
+    $('historyBtn').onclick = openHistory;
+    $('clearHistoryBtn').onclick = () => { saveJSON(STORAGE_KEYS.history, []); openHistory(); };
+
+    $('toggleKeyBtn').onclick = () => {
+      const inp = $('apiKeyInput');
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+      $('toggleKeyBtn').textContent = inp.type === 'password' ? 'Show' : 'Hide';
+    };
+
+    $('testKeyBtn').onclick = async () => {
+      const statusEl = $('testKeyStatus');
+      statusEl.textContent = 'Testing connection to Gemini...';
+      statusEl.style.color = 'var(--warning)';
+      try {
+        await callGemini($('apiKeyInput').value.trim(), $('modelSelect').value, {
+          contents: [{ role: 'user', parts: [{ text: 'Reply with OK only.' }] }],
+          generationConfig: { maxOutputTokens: 8 },
+        });
+        statusEl.textContent = `Connected successfully to ${$('modelSelect').value}!`;
+        statusEl.style.color = 'var(--success)';
+      } catch (err) {
+        statusEl.textContent = err.message;
+        statusEl.style.color = 'var(--record)';
+      }
+    };
+
+    $('saveSettingsBtn').onclick = () => {
+      state.config.api_key = $('apiKeyInput').value.trim();
+      state.config.model = $('modelSelect').value;
+      state.config.custom_instructions = $('customInstructionsInput').value.trim();
+      saveJSON(STORAGE_KEYS.config, state.config);
+      refreshBadges();
+      closeModal('settingsModal');
+      setStatus('Settings saved in your browser!', '--success');
+    };
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'F9' || (e.ctrlKey && e.code === 'Space')) {
+        e.preventDefault();
+        toggleRecording();
+      } else if (e.ctrlKey && e.key === 'Enter') {
+        e.preventDefault();
+        generateFromText();
+      } else if (e.ctrlKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        saveQuickNote();
+      } else if (e.ctrlKey && e.shiftKey && (e.key === 'C' || e.key === 'c')) {
+        e.preventDefault();
+        copyText($('outputText').value.trim());
+      }
+    });
+
+    initUI();
+  </script>
+</body>
+</html>
