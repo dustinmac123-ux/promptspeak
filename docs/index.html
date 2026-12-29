@@ -6,7 +6,7 @@
   <meta name="referrer" content="no-referrer" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://esm.run https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src blob:; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+    content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' blob: https://esm.run https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src blob:; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://esm.run https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
   />
   <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
   <style>
@@ -431,7 +431,7 @@
   <header>
     <div class="brand">
       <h1>PromptSpeak</h1>
-      <span class="badge" id="modelBadge">Local AI (WebGPU)</span>
+      <span class="badge" id="modelBadge">Local AI (CPU / GPU)</span>
       <span class="key-status ok" id="keyBadge">100% Free — No API Key Needed</span>
     </div>
     <div class="hdr-actions">
@@ -446,7 +446,7 @@
     <section class="quick-connect" id="quickConnectBar">
       <span class="quick-connect-title">⚡ Local In-Browser AI (Free, No Key):</span>
       <button class="btn-success" id="preloadLocalBtn">Load Local AI Model</button>
-      <span class="hint" id="localAiHint">Runs privately on your GPU (cached after first load). Or connect a cloud key:</span>
+      <span class="hint" id="localAiHint">Runs privately in your browser (WebGPU or CPU/WASM — cached after first load). Or connect a cloud key:</span>
       <input type="password" id="quickKeyInput" placeholder="Optional: Paste Gemini API key..." autocomplete="off" spellcheck="false" />
       <button class="btn-primary" id="quickConnectBtn">Use Gemini</button>
       <button class="btn-secondary" id="quickSkipBtn" title="Hide this bar">Hide</button>
@@ -609,12 +609,12 @@
 
     const PROVIDERS = {
       webllm: {
-        label: 'In-Browser Local AI (100% Free — WebGPU, No Key Needed)',
-        defaultModel: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+        label: 'In-Browser Local AI (100% Free — Works on CPU & GPU, No Key)',
+        defaultModel: 'HuggingFaceTB/SmolLM2-135M-Instruct',
         models: [
-          'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
-          'SmolLM2-360M-Instruct-q4f16_1-MLC',
-          'Llama-3.2-1B-Instruct-q4f16_1-MLC',
+          'HuggingFaceTB/SmolLM2-135M-Instruct',
+          'HuggingFaceTB/SmolLM2-360M-Instruct',
+          'onnx-community/Qwen2.5-0.5B-Instruct',
         ],
         keyUrl: '',
         requiresKey: false,
@@ -686,7 +686,7 @@
     const defaultConfig = {
       provider: 'webllm',
       api_key: '',
-      model: 'Qwen2.5-0.5B-Instruct-q4f16_1-MLC',
+      model: 'HuggingFaceTB/SmolLM2-135M-Instruct',
       custom_base_url: '',
       preset: 'General',
       target_ai: 'Any AI Assistant',
@@ -724,6 +724,12 @@
     delete loadedCfg.api_key;
     saveJSON(STORAGE_KEYS.config, loadedCfg);
 
+    // Migrate any old WebLLM-only MLC model IDs to universal CPU/GPU ONNX model IDs
+    if (loadedCfg.provider === 'webllm' && String(loadedCfg.model || '').endsWith('-MLC')) {
+      loadedCfg.model = defaultConfig.model;
+      saveJSON(STORAGE_KEYS.config, loadedCfg);
+    }
+
     let state = {
       config: { ...loadedCfg, api_key: initialKey.key, remember_key: initialKey.remember },
       recording: false,
@@ -735,9 +741,10 @@
       recStart: 0,
       timerId: null,
       rafId: null,
-      webllmEngine: null,
-      webllmModelLoaded: '',
-      webllmLoading: false,
+      localPipeline: null,
+      localModelLoaded: '',
+      localBackend: '',
+      localLoading: false,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -927,76 +934,115 @@ Return ONLY valid JSON matching this exact schema:
       return item;
     }
 
-    async function ensureWebLLMEngine(modelId) {
-      if (!navigator.gpu) {
-        throw new Error('WebGPU is not available in this browser (try Chrome/Edge/Desktop).');
+    async function detectBestLocalDevice() {
+      try {
+        if (navigator.gpu) {
+          const adapter = await navigator.gpu.requestAdapter();
+          if (adapter) return 'webgpu';
+        }
+      } catch {
+        // Ignore WebGPU probe errors on Linux / older browsers
       }
-      if (state.webllmEngine && state.webllmModelLoaded === modelId) {
-        return state.webllmEngine;
+      return 'wasm';
+    }
+
+    async function ensureLocalAIEngine(modelId) {
+      const targetModel = PROVIDERS.webllm.models.includes(modelId) ? modelId : PROVIDERS.webllm.defaultModel;
+      if (state.localPipeline && state.localModelLoaded === targetModel) {
+        return state.localPipeline;
       }
-      if (state.webllmLoading) {
+      if (state.localLoading) {
         throw new Error('Local AI model is currently loading — please wait a moment.');
       }
-      state.webllmLoading = true;
+      state.localLoading = true;
       $('preloadLocalBtn').disabled = true;
       $('preloadLocalBtn').textContent = 'Loading Local AI...';
       try {
-        setStatus(`Loading Local AI (${modelId}) in your browser... first download is cached.`, '--accent');
-        const webllm = await import('https://esm.run/@mlc-ai/web-llm');
-        const engine = await webllm.CreateMLCEngine(modelId, {
-          initProgressCallback: (report) => {
-            const pct = typeof report.progress === 'number' ? Math.round(report.progress * 100) : 0;
+        const device = await detectBestLocalDevice();
+        const modeLabel = device === 'webgpu' ? 'WebGPU' : 'CPU / WASM';
+        setStatus(`Loading Local AI (${targetModel.split('/').pop()}) on ${modeLabel}... first download is cached.`, '--accent');
+
+        const { pipeline, env } = await import('https://cdn.jsdelivr.net/npm/@huggingface/transformers@3');
+        env.allowLocalModels = false;
+
+        const progressCb = (info) => {
+          if (info && typeof info.progress === 'number') {
+            const pct = Math.min(100, Math.round(info.progress));
             $('meterFill').style.width = `${pct}%`;
             $('meterFill').style.background = 'var(--accent)';
-            setStatus(report.text || `Loading Local AI (${pct}%)...`, '--accent');
-          },
-        });
-        state.webllmEngine = engine;
-        state.webllmModelLoaded = modelId;
+            const file = info.file ? ` (${info.file.split('/').pop()})` : '';
+            setStatus(`Downloading Local AI on ${modeLabel}: ${pct}%${file}`, '--accent');
+          }
+        };
+
+        let gen;
+        try {
+          gen = await pipeline('text-generation', targetModel, {
+            device,
+            dtype: 'q4',
+            progress_callback: progressCb,
+          });
+          state.localBackend = modeLabel;
+        } catch (gpuErr) {
+          if (device === 'webgpu') {
+            setStatus('WebGPU unavailable — switching automatically to CPU / WASM...', '--warning');
+            gen = await pipeline('text-generation', targetModel, {
+              device: 'wasm',
+              dtype: 'q4',
+              progress_callback: progressCb,
+            });
+            state.localBackend = 'CPU / WASM';
+          } else {
+            throw gpuErr;
+          }
+        }
+
+        state.localPipeline = gen;
+        state.localModelLoaded = targetModel;
         $('meterFill').style.width = '0%';
-        $('preloadLocalBtn').textContent = '✓ Local AI Ready';
-        setStatus(`Local AI (${modelId}) is ready! Speak with F9 or type and press Ctrl+Enter.`, '--success');
+        $('preloadLocalBtn').textContent = `✓ Local AI Ready (${state.localBackend})`;
+        setStatus(`Local AI (${targetModel.split('/').pop()} on ${state.localBackend}) is ready! Speak with F9 or type and press Ctrl+Enter.`, '--success');
         refreshBadges();
-        return engine;
+        return gen;
       } finally {
-        state.webllmLoading = false;
+        state.localLoading = false;
         $('preloadLocalBtn').disabled = false;
-        if (!state.webllmEngine) $('preloadLocalBtn').textContent = 'Load Local AI Model';
+        if (!state.localPipeline) $('preloadLocalBtn').textContent = 'Load Local AI Model';
       }
     }
 
-    async function callWebLLM(modelId, raw, preset, targetAi, custom) {
-      const engine = await ensureWebLLMEngine(modelId);
+    async function callLocalAI(modelId, raw, preset, targetAi, custom) {
+      const gen = await ensureLocalAIEngine(modelId);
       const guide = PRESETS[preset] || PRESETS['General'];
-      const extra = custom && custom.trim() ? `\nUser context: ${custom.trim()}` : '';
-      const sysPrompt = `You are PromptSpeak. Rewrite the user's rough thoughts into a clear, structured, ready-to-paste AI prompt for ${targetAi}. Style (${preset}): ${guide}${extra}\nOutput ONLY the final ready-to-paste prompt with no preamble or commentary.`;
+      const extra = custom && custom.trim() ? ` User context: ${custom.trim()}.` : '';
+      const messages = [
+        {
+          role: 'system',
+          content: `You are PromptSpeak. Rewrite the user's rough thoughts into a clear, structured, ready-to-paste AI prompt for ${targetAi}. Style (${preset}): ${guide}${extra} Output ONLY the improved prompt.`,
+        },
+        { role: 'user', content: raw },
+      ];
 
-      $('outputText').value = '';
-      const stream = await engine.chat.completions.create({
-        messages: [
-          { role: 'system', content: sysPrompt },
-          { role: 'user', content: raw },
-        ],
-        temperature: 0.4,
-        max_tokens: 512,
-        stream: true,
+      setStatus(`Generating prompt locally on ${state.localBackend}...`, '--accent');
+      const output = await gen(messages, {
+        max_new_tokens: 256,
+        do_sample: false,
       });
 
+      const generated = output && output[0] && output[0].generated_text;
       let reply = '';
-      for await (const chunk of stream) {
-        const delta = (chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || '';
-        if (delta) {
-          reply += delta;
-          $('outputText').value = reply;
-        }
+      if (Array.isArray(generated) && generated.length) {
+        reply = String(generated[generated.length - 1].content || '').trim();
+      } else if (typeof generated === 'string') {
+        reply = generated.trim();
       }
-      const finalPrompt = reply.trim() || raw;
+      const finalPrompt = reply || raw;
       const title = raw.split(/\s+/).slice(0, 5).join(' ').replace(/[.,!?;:]+$/, '') || 'Local AI Prompt';
       return {
         title,
         transcript: raw,
         prompt: finalPrompt,
-        assumptions: [`Generated 100% locally in your browser using ${modelId} (no API key).`],
+        assumptions: [`Generated 100% locally in your browser on ${state.localBackend} (${state.localModelLoaded.split('/').pop()}, no API key).`],
       };
     }
 
@@ -1124,9 +1170,13 @@ Return ONLY valid JSON matching this exact schema:
       const kb = $('keyBadge');
       const qb = $('quickConnectBar');
       if (pkey === 'webllm') {
-        kb.textContent = state.webllmEngine ? 'Local AI Ready (Free, No Key)' : 'Local AI (100% Free, No Key)';
+        const shortName = String(state.config.model || '').split('/').pop();
+        $('modelBadge').textContent = `Local AI: ${shortName}`;
+        kb.textContent = state.localPipeline
+          ? `Local AI Ready (${state.localBackend}, Free)`
+          : 'Local AI (CPU & GPU, 100% Free)';
         kb.className = 'key-status ok';
-        if (state.webllmEngine) qb.classList.add('hidden');
+        if (state.localPipeline) qb.classList.add('hidden');
         else qb.classList.remove('hidden');
       } else if (!meta.requiresKey) {
         kb.textContent = 'Free / no key needed';
@@ -1193,13 +1243,12 @@ Return ONLY valid JSON matching this exact schema:
       if (pkey === 'webllm') {
         $('generateBtn').disabled = true;
         try {
-          const res = await callWebLLM(state.config.model, raw, preset, targetAi, state.config.custom_instructions);
+          const res = await callLocalAI(state.config.model, raw, preset, targetAi, state.config.custom_instructions);
           addHistory({ ...res, preset, target_ai: targetAi });
           applyResult(res);
         } catch (err) {
-          // Graceful fallback if WebGPU is unavailable on this browser/device
           const fallback = offlineFormatPrompt(raw, preset, targetAi, state.config.custom_instructions);
-          fallback.assumptions = [`WebGPU Local AI unavailable (${err.message}); used instant offline formatter instead.`];
+          fallback.assumptions = [`Local AI could not load (${err.message}); used instant offline formatter instead.`];
           addHistory({ ...fallback, preset, target_ai: targetAi });
           applyResult(fallback);
         } finally {
@@ -1571,17 +1620,17 @@ Return ONLY valid JSON matching this exact schema:
       };
 
       if (pkey === 'webllm') {
-        const chosen = preferredModel || PROVIDERS.webllm.defaultModel;
+        const chosen = PROVIDERS.webllm.models.includes(preferredModel) ? preferredModel : PROVIDERS.webllm.defaultModel;
         state.config.provider = 'webllm';
         state.config.model = chosen;
         saveConfigMetadata();
         refreshBadges();
         try {
-          await ensureWebLLMEngine(chosen);
-          setMsg(`Local AI (${chosen}) loaded and ready — 100% free, no API key needed!`, '--success');
+          await ensureLocalAIEngine(chosen);
+          setMsg(`Local AI (${chosen.split('/').pop()} on ${state.localBackend}) is ready — 100% free, no API key needed!`, '--success');
           return true;
         } catch (err) {
-          setMsg(`Local AI WebGPU error: ${err.message}`, '--record');
+          setMsg(`Local AI error: ${err.message}`, '--record');
           return false;
         }
       }
