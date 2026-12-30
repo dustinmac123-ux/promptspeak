@@ -374,7 +374,7 @@ HTML_PAGE = f"""<!doctype html>
       <span class="key-status" id="keyBadge">Checking key...</span>
     </div>
     <div class="hdr-actions">
-      <button class="btn-danger" id="resetAllBtn" title="Clear both input and output">Reset All</button>
+      <button class="btn-secondary" id="resetAllBtn" title="Clear both input and output">Reset All</button>
       <button class="btn-secondary" id="notesBtn">Notes</button>
       <button class="btn-secondary" id="historyBtn">History</button>
       <button class="btn-primary" id="settingsBtn">Settings</button>
