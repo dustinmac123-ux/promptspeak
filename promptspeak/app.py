@@ -808,6 +808,20 @@ class PromptSpeakApp(tk.Tk):
 
         tk.Button(
             right_hdr,
+            text="Reset All",
+            command=self._reset_all,
+            bg=COLORS["surface_alt"],
+            fg=COLORS["record"],
+            activebackground=COLORS["border"],
+            activeforeground=COLORS["record"],
+            relief="flat",
+            padx=12,
+            pady=5,
+            cursor="hand2",
+        ).pack(side="left", padx=(0, 8))
+
+        tk.Button(
+            right_hdr,
             text="Notes",
             command=self._open_notes,
             bg=COLORS["surface_alt"],
@@ -1124,10 +1138,11 @@ class PromptSpeakApp(tk.Tk):
             text="Clear Code",
             command=self._clear_output,
             bg=COLORS["surface_alt"],
-            fg=COLORS["muted"],
+            fg=COLORS["record"],
             activebackground=COLORS["border"],
-            activeforeground=COLORS["text"],
+            activeforeground=COLORS["record"],
             relief="flat",
+            font=("Sans", 9, "bold"),
             padx=10,
             pady=4,
             cursor="hand2",
@@ -1502,9 +1517,17 @@ class PromptSpeakApp(tk.Tk):
         self.output_text.delete("1.0", "end")
         self.notes_label.configure(text="")
         self.set_status(
-            "Note output cleared." if self.mode_var.get() == "Quick Note" else "Prompt output cleared.",
+            "Organized Notes & Lists cleared." if self.mode_var.get() == "Quick Note" else "Optimized AI Prompt cleared.",
             COLORS["muted"],
         )
+
+    def _reset_all(self) -> None:
+        self.input_text.delete("1.0", "end")
+        self.output_text.delete("1.0", "end")
+        self.notes_label.configure(text="")
+        self.timer_label.configure(text="00:00")
+        self.input_text.focus_set()
+        self.set_status("Workspace reset — ready for a fresh prompt or note.", COLORS["muted"])
 
     def _on_note_audio_success(self, result: PromptResult) -> None:
         self._set_busy(False)

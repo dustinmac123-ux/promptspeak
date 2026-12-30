@@ -436,6 +436,7 @@
     </div>
     <div class="hdr-actions">
       <a class="repo-link" href="https://github.com/dustinmac123-ux/promptspeak" target="_blank" rel="noopener">Desktop App / GitHub</a>
+      <button class="btn-danger" id="resetAllBtn" title="Clear both input and output">Reset All</button>
       <button class="btn-secondary" id="notesBtn">Notes</button>
       <button class="btn-secondary" id="historyBtn">History</button>
       <button class="btn-primary" id="settingsBtn">Settings</button>
@@ -504,7 +505,7 @@
         <div class="pane-header">
           <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-secondary" id="clearOutputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear Code</button>
+            <button class="btn-danger" id="clearOutputBtn" style="padding:6px 12px;font-size:0.85rem;">Clear Code</button>
             <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
           </div>
         </div>
@@ -1762,7 +1763,15 @@ Return ONLY valid JSON matching this exact schema:
     $('clearOutputBtn').onclick = () => {
       $('outputText').value = '';
       $('assumptionsStrip').textContent = '';
-      setStatus($('modeSelect').value === 'Quick Note' ? 'Note output cleared.' : 'Prompt output cleared.');
+      setStatus($('modeSelect').value === 'Quick Note' ? 'Organized Notes & Lists cleared.' : 'Optimized AI Prompt cleared.');
+    };
+    $('resetAllBtn').onclick = () => {
+      $('inputText').value = '';
+      $('outputText').value = '';
+      $('assumptionsStrip').textContent = '';
+      $('timerText').textContent = '00:00';
+      $('inputText').focus();
+      setStatus('Workspace reset — ready for a fresh prompt or note.', '--muted');
     };
     $('settingsBtn').onclick = () => openModal('settingsModal');
     $('notesBtn').onclick = openNotes;

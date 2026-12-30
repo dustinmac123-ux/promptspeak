@@ -374,6 +374,7 @@ HTML_PAGE = f"""<!doctype html>
       <span class="key-status" id="keyBadge">Checking key...</span>
     </div>
     <div class="hdr-actions">
+      <button class="btn-danger" id="resetAllBtn" title="Clear both input and output">Reset All</button>
       <button class="btn-secondary" id="notesBtn">Notes</button>
       <button class="btn-secondary" id="historyBtn">History</button>
       <button class="btn-primary" id="settingsBtn">Settings</button>
@@ -434,7 +435,7 @@ HTML_PAGE = f"""<!doctype html>
         <div class="pane-header">
           <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-secondary" id="clearOutputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear Code</button>
+            <button class="btn-danger" id="clearOutputBtn" style="padding:6px 12px;font-size:0.85rem;">Clear Code</button>
             <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
           </div>
         </div>
@@ -852,6 +853,7 @@ HTML_PAGE = f"""<!doctype html>
     $('copyBtn').onclick = () => copyText($('outputText').value.trim());
     $('clearInputBtn').onclick = () => {{ $('inputText').value = ''; $('inputText').focus(); }};
     $('clearOutputBtn').onclick = () => {{ $('outputText').value = ''; $('assumptionsStrip').textContent = ''; }};
+    $('resetAllBtn').onclick = () => {{ $('inputText').value = ''; $('outputText').value = ''; $('assumptionsStrip').textContent = ''; $('timerText').textContent = '00:00'; $('inputText').focus(); setStatus('Workspace reset.'); }};
     $('settingsBtn').onclick = () => openModal('settingsModal');
     $('notesBtn').onclick = openNotes;
     $('historyBtn').onclick = openHistory;
