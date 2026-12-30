@@ -435,7 +435,7 @@ HTML_PAGE = f"""<!doctype html>
         <div class="pane-header">
           <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
           <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-danger" id="clearOutputBtn" style="padding:6px 12px;font-size:0.85rem;">Clear Code</button>
+            <button class="btn-danger" id="clearOutputBtn" style="padding:6px 12px;font-size:0.85rem;">Clear Prompt</button>
             <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
           </div>
         </div>
