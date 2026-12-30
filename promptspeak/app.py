@@ -1135,7 +1135,7 @@ class PromptSpeakApp(tk.Tk):
 
         self.clear_output_btn = tk.Button(
             right_bar,
-            text="Clear Prompt",
+            text="Clear",
             command=self._clear_output,
             bg=COLORS["surface_alt"],
             fg=COLORS["text"],
@@ -1254,7 +1254,7 @@ class PromptSpeakApp(tk.Tk):
             self.left_title_label.configure(text="Raw Voice Memo or Rough Notes")
             self.right_title_label.configure(text="Organized Notes & Lists")
             self.generate_btn.configure(text="Organize Note  (Ctrl+Enter)")
-            self.clear_output_btn.configure(text="Clear Note")
+            self.clear_output_btn.configure(text="Clear")
             self.copy_btn.configure(text="Copy Note  (Ctrl+Shift+C)")
         else:
             self.style_label.configure(text="Style:")
@@ -1263,7 +1263,7 @@ class PromptSpeakApp(tk.Tk):
             self.left_title_label.configure(text="Your Thoughts (Voice Transcript or Keyboard)")
             self.right_title_label.configure(text="Optimized AI Prompt")
             self.generate_btn.configure(text="Generate Prompt  (Ctrl+Enter)")
-            self.clear_output_btn.configure(text="Clear Prompt")
+            self.clear_output_btn.configure(text="Clear")
             self.copy_btn.configure(text="Copy Prompt  (Ctrl+Shift+C)")
 
     def _on_controls_changed(self, _event=None) -> None:
