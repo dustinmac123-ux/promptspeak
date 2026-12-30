@@ -432,8 +432,11 @@ HTML_PAGE = f"""<!doctype html>
 
       <div class="pane">
         <div class="pane-header">
-          <span class="pane-title output">Optimized AI Prompt</span>
-          <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
+          <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn-secondary" id="clearOutputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear Code</button>
+            <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
+          </div>
         </div>
         <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
         <div class="notes-strip" id="assumptionsStrip"></div>
@@ -848,6 +851,7 @@ HTML_PAGE = f"""<!doctype html>
     $('saveNoteBtn').onclick = saveQuickNote;
     $('copyBtn').onclick = () => copyText($('outputText').value.trim());
     $('clearInputBtn').onclick = () => {{ $('inputText').value = ''; $('inputText').focus(); }};
+    $('clearOutputBtn').onclick = () => {{ $('outputText').value = ''; $('assumptionsStrip').textContent = ''; }};
     $('settingsBtn').onclick = () => openModal('settingsModal');
     $('notesBtn').onclick = openNotes;
     $('historyBtn').onclick = openHistory;

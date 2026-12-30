@@ -1119,6 +1119,21 @@ class PromptSpeakApp(tk.Tk):
         )
         self.copy_btn.pack(side="right")
 
+        self.clear_output_btn = tk.Button(
+            right_bar,
+            text="Clear Code",
+            command=self._clear_output,
+            bg=COLORS["surface_alt"],
+            fg=COLORS["muted"],
+            activebackground=COLORS["border"],
+            activeforeground=COLORS["text"],
+            relief="flat",
+            padx=10,
+            pady=4,
+            cursor="hand2",
+        )
+        self.clear_output_btn.pack(side="right", padx=(0, 8))
+
         self.output_text = tk.Text(
             right_pane,
             bg=COLORS["input_bg"],
@@ -1225,6 +1240,7 @@ class PromptSpeakApp(tk.Tk):
             self.left_title_label.configure(text="Raw Voice Memo or Rough Notes")
             self.right_title_label.configure(text="Organized Notes & Lists")
             self.generate_btn.configure(text="Organize Note  (Ctrl+Enter)")
+            self.clear_output_btn.configure(text="Clear Note")
             self.copy_btn.configure(text="Copy Note  (Ctrl+Shift+C)")
         else:
             self.style_label.configure(text="Style:")
@@ -1233,6 +1249,7 @@ class PromptSpeakApp(tk.Tk):
             self.left_title_label.configure(text="Your Thoughts (Voice Transcript or Keyboard)")
             self.right_title_label.configure(text="Optimized AI Prompt")
             self.generate_btn.configure(text="Generate Prompt  (Ctrl+Enter)")
+            self.clear_output_btn.configure(text="Clear Code")
             self.copy_btn.configure(text="Copy Prompt  (Ctrl+Shift+C)")
 
     def _on_controls_changed(self, _event=None) -> None:
@@ -1480,6 +1497,14 @@ class PromptSpeakApp(tk.Tk):
     def _clear_input(self) -> None:
         self.input_text.delete("1.0", "end")
         self.input_text.focus_set()
+
+    def _clear_output(self) -> None:
+        self.output_text.delete("1.0", "end")
+        self.notes_label.configure(text="")
+        self.set_status(
+            "Note output cleared." if self.mode_var.get() == "Quick Note" else "Prompt output cleared.",
+            COLORS["muted"],
+        )
 
     def _on_note_audio_success(self, result: PromptResult) -> None:
         self._set_busy(False)

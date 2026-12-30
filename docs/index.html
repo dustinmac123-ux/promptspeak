@@ -503,7 +503,10 @@
       <div class="pane">
         <div class="pane-header">
           <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
-          <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <button class="btn-secondary" id="clearOutputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear Code</button>
+            <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
+          </div>
         </div>
         <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
         <div class="launch-bar" id="launchBar"><span>Copy &amp; Open:</span></div>
@@ -1098,6 +1101,7 @@ Return ONLY valid JSON matching this exact schema:
         $('generateBtn').textContent = 'Organize Note';
         $('outputPaneTitle').textContent = 'Organized Notes & Lists';
         $('outputText').placeholder = 'Your organized notes, bullet lists, and to-do checklists will appear here...';
+        $('clearOutputBtn').textContent = 'Clear Note';
         $('copyBtn').textContent = 'Copy Note (Ctrl+Shift+C)';
       } else {
         $('styleLabel').textContent = 'Style:';
@@ -1112,6 +1116,7 @@ Return ONLY valid JSON matching this exact schema:
         $('generateBtn').textContent = 'Generate Prompt';
         $('outputPaneTitle').textContent = 'Optimized AI Prompt';
         $('outputText').placeholder = 'Your clean, ready-to-paste AI prompt will appear here...';
+        $('clearOutputBtn').textContent = 'Clear Code';
         $('copyBtn').textContent = 'Copy Prompt (Ctrl+Shift+C)';
       }
     }
@@ -1754,6 +1759,11 @@ Return ONLY valid JSON matching this exact schema:
     $('saveNoteBtn').onclick = saveQuickNote;
     $('copyBtn').onclick = () => copyText($('outputText').value.trim());
     $('clearInputBtn').onclick = () => { $('inputText').value = ''; $('inputText').focus(); };
+    $('clearOutputBtn').onclick = () => {
+      $('outputText').value = '';
+      $('assumptionsStrip').textContent = '';
+      setStatus($('modeSelect').value === 'Quick Note' ? 'Note output cleared.' : 'Prompt output cleared.');
+    };
     $('settingsBtn').onclick = () => openModal('settingsModal');
     $('notesBtn').onclick = openNotes;
     $('historyBtn').onclick = openHistory;
