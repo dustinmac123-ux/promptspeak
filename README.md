@@ -11,7 +11,10 @@ Built for **Linux (including Steam Deck / SteamOS)**, **Windows**, and **macOS**
 ## Features
 
 - **Voice + Keyboard Input**: Press **F9** (or **Ctrl+Space**) to talk naturally with a live audio level meter, or type/edit directly in the left pane and press **Ctrl+Enter**.
-- **Quick Notes Mode (Works Offline)**: Switch to **Quick Note** for voice memos, or press **Ctrl+S** anytime to save simple local notes—no API key required for typed notes. Browse, edit, or turn any saved note into an AI prompt with one click.
+- **Quick Notes Mode + Interactive Checklists**: Switch to **Quick Note** to turn rough notes or voice memos into organized Markdown sections, bullet lists, and clickable **`Checklist View`** to-do items—with one-click **Export `.md`** (single note or batch export all notes) for Obsidian, Notion, or Git.
+- **Clarify First Mode**: Click **Clarify First** to answer 2–3 quick follow-up questions before PromptSpeak builds your final prompt.
+- **Custom Reusable Templates**: Create, save, and share (`.json` export/import) your own prompt presets right inside the **Style** dropdown.
+- **Search, Favorites & Installable PWA**: Live search and ⭐ pinning in **Notes** and **History**, plus an installable **Progressive Web App (PWA)** with offline Service Worker support on phones, laptops, and Steam Deck.
 - **Multi-Provider Free Backends**:
   - **Smart Instant Free Mode (Default on Web — 0ms wait, No API Key Needed)**: Strips spoken filler words, honors self-corrections (*"wait no"*, *"actually"*), detects mentioned platforms/languages, and formats clean structured prompts instantly on any phone, Steam Deck, or desktop—paired with free browser voice dictation.
   - **Google Gemini (Free Tier)** — `gemini-3.5-flash-lite` with live model auto-detection (Voice + Text).

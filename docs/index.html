@@ -3,11 +3,14 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#1a1d28" />
   <meta name="referrer" content="no-referrer" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src 'self' blob:; connect-src https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
+    content="default-src 'none'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' blob: https://cdn.jsdelivr.net; style-src 'unsafe-inline'; worker-src 'self' blob:; manifest-src 'self'; connect-src 'self' https://generativelanguage.googleapis.com https://api.groq.com https://openrouter.ai https://cdn.jsdelivr.net https://huggingface.co https://*.hf.co https://raw.githubusercontent.com http://localhost:* http://127.0.0.1:*; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none';"
   />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <title>PromptSpeak — Voice, Keyboard & Notes to AI Prompt</title>
   <style>
     :root {
@@ -355,6 +358,52 @@
       cursor: pointer;
     }
     .launch-chip:hover { border-color: var(--accent); color: #fff; }
+    .checklist-view {
+      flex: 1;
+      background: var(--input-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      overflow-y: auto;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      line-height: 1.5;
+    }
+    .checklist-view.active { display: flex; }
+    .checklist-view h3 { margin: 4px 0 6px; font-size: 1.08rem; color: var(--text); }
+    .checklist-view h4 { margin: 8px 0 4px; font-size: 0.92rem; color: var(--accent); text-transform: uppercase; letter-spacing: 0.04em; }
+    .cl-task {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 5px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .cl-task:hover { background: var(--surface-alt); }
+    .cl-task input[type="checkbox"] {
+      margin-top: 3px;
+      width: 16px;
+      height: 16px;
+      accent-color: var(--success);
+      cursor: pointer;
+    }
+    .cl-task.done span { text-decoration: line-through; color: var(--muted); }
+    .cl-bullet { padding: 2px 8px; color: var(--text); }
+    .cl-plain { padding: 2px 4px; color: var(--muted); font-size: 0.92rem; }
+    .search-bar {
+      width: 100%;
+      margin-bottom: 4px;
+    }
+    .pin-btn {
+      background: var(--surface-alt);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 6px 10px;
+    }
+    .pin-btn.pinned { color: var(--warning); border-color: var(--warning); }
+    .hidden { display: none !important; }
     footer {
       padding: 8px 20px 14px;
       text-align: center;
@@ -435,8 +484,10 @@
       <span class="key-status ok" id="keyBadge">Ready — 100% Free, Zero Wait</span>
     </div>
     <div class="hdr-actions">
+      <button class="btn-success hidden" id="installAppBtn" title="Install PromptSpeak as a standalone app">Install App</button>
       <a class="repo-link" href="https://github.com/dustinmac123-ux/promptspeak" target="_blank" rel="noopener">Desktop App / GitHub</a>
       <button class="btn-secondary" id="resetAllBtn" title="Clear both input and output">Reset All</button>
+      <button class="btn-secondary" id="templatesBtn">Templates</button>
       <button class="btn-secondary" id="notesBtn">Notes</button>
       <button class="btn-secondary" id="historyBtn">History</button>
       <button class="btn-primary" id="settingsBtn">Settings</button>
@@ -495,6 +546,7 @@
         <div class="pane-footer">
           <span class="hint" id="inputHint">Ctrl+Enter: Prompt &nbsp;•&nbsp; Ctrl+S: Save Note (works offline)</span>
           <div class="footer-btns">
+            <button class="btn-secondary" id="clarifyBtn" title="Ask 2–3 quick questions first to sharpen your prompt">Clarify First</button>
             <button class="btn-primary" id="generateBtn">Generate Prompt</button>
             <button class="btn-secondary" id="saveNoteBtn">Save Note</button>
           </div>
@@ -504,12 +556,15 @@
       <div class="pane">
         <div class="pane-header">
           <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
-          <div style="display:flex;gap:8px;align-items:center;">
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+            <button class="btn-secondary hidden" id="toggleChecklistBtn">Checklist View</button>
+            <button class="btn-secondary" id="exportMdBtn" title="Download as Markdown (.md)">Export .md</button>
             <button class="btn-secondary" id="clearOutputBtn">Clear</button>
             <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
           </div>
         </div>
         <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
+        <div class="checklist-view" id="checklistView"></div>
         <div class="launch-bar" id="launchBar"><span>Copy &amp; Open:</span></div>
         <div class="notes-strip" id="assumptionsStrip"></div>
       </div>
@@ -580,9 +635,15 @@
     <div class="modal">
       <div class="modal-hdr">
         <h2>Saved Notes (Browser Local)</h2>
-        <button class="btn-secondary" onclick="closeModal('notesModal')">Close</button>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" id="exportAllNotesBtn">Export All .md</button>
+          <button class="btn-secondary" onclick="closeModal('notesModal')">Close</button>
+        </div>
       </div>
-      <div class="modal-body" id="notesList"></div>
+      <div class="modal-body">
+        <input type="text" class="search-bar" id="notesSearchInput" placeholder="Search saved notes..." />
+        <div id="notesList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
     </div>
   </div>
 
@@ -596,7 +657,54 @@
           <button class="btn-secondary" onclick="closeModal('historyModal')">Close</button>
         </div>
       </div>
-      <div class="modal-body" id="historyList"></div>
+      <div class="modal-body">
+        <input type="text" class="search-bar" id="historySearchInput" placeholder="Search prompt history..." />
+        <div id="historyList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Templates Modal -->
+  <div class="modal-backdrop" id="templatesModal">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2>Custom Prompt Templates</h2>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" id="exportTemplatesBtn">Export .json</button>
+          <button class="btn-secondary" id="importTemplatesBtn">Import .json</button>
+          <input type="file" id="importTemplatesFile" accept=".json,application/json" class="hidden" />
+          <button class="btn-secondary" onclick="closeModal('templatesModal')">Close</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="field">
+          <label>New Template Name</label>
+          <input type="text" id="tplNameInput" placeholder="e.g., Steam Deck Script, Bug Report, YouTube Outline" />
+        </div>
+        <div class="field">
+          <label>Template Instructions (how to structure the prompt)</label>
+          <textarea id="tplBodyInput" rows="3" placeholder="e.g., Structure with Goal, Exact Commands, Safety Checks, and Rollback Steps."></textarea>
+        </div>
+        <div style="display:flex;justify-content:flex-end;">
+          <button class="btn-success" id="addTemplateBtn">+ Save Template</button>
+        </div>
+        <div id="templatesList" style="display:flex;flex-direction:column;gap:10px;"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Clarify First Modal -->
+  <div class="modal-backdrop" id="clarifyModal">
+    <div class="modal">
+      <div class="modal-hdr">
+        <h2>Quick Clarifying Questions</h2>
+        <button class="btn-secondary" onclick="closeModal('clarifyModal')">Cancel</button>
+      </div>
+      <div class="modal-body" id="clarifyQuestionsBox"></div>
+      <div class="modal-ftr">
+        <button class="btn-secondary" onclick="closeModal('clarifyModal')">Cancel</button>
+        <button class="btn-success" id="applyClarifyBtn">Build Final Prompt</button>
+      </div>
     </div>
   </div>
 
@@ -607,6 +715,7 @@
       apiKey: 'promptspeak_api_key_v1',
       notes: 'promptspeak_notes_v1',
       history: 'promptspeak_history_v1',
+      templates: 'promptspeak_templates_v1',
     };
     const SAFE_MODEL_RE = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$/;
 
@@ -754,6 +863,9 @@
       localLoading: false,
       workerReqId: 0,
       workerPending: {},
+      checklistMode: false,
+      deferredInstallPrompt: null,
+      clarifyQuestions: [],
     };
 
     const $ = (id) => document.getElementById(id);
@@ -788,8 +900,18 @@
     function openModal(id) { $(id).classList.add('open'); }
     function closeModal(id) { $(id).classList.remove('open'); }
 
+    function getAllPresets() {
+      const custom = loadJSON(STORAGE_KEYS.templates, []);
+      const combined = { ...PRESETS };
+      custom.forEach((t) => {
+        if (t && t.name && t.instructions) combined[t.name] = t.instructions;
+      });
+      return combined;
+    }
+
     function buildSystemInstruction(preset, targetAi, custom) {
-      const guide = PRESETS[preset] || PRESETS['General'];
+      const allPresets = getAllPresets();
+      const guide = allPresets[preset] || PRESETS['General'];
       const extra = custom && custom.trim()
         ? `\nAdditional user preferences to always respect:\n${custom.trim()}\n`
         : '';
@@ -930,17 +1052,100 @@ Return ONLY valid JSON matching this exact schema:
 
     function addHistory(entry) {
       const items = loadJSON(STORAGE_KEYS.history, []);
-      items.unshift({ timestamp: nowStamp(), ...entry });
-      saveJSON(STORAGE_KEYS.history, items.slice(0, 50));
+      const id = String(Date.now()) + Math.random().toString(16).slice(2, 6);
+      items.unshift({ id, pinned: false, timestamp: nowStamp(), ...entry });
+      saveJSON(STORAGE_KEYS.history, items.slice(0, 80));
     }
 
     function addNote(title, content) {
       const notes = loadJSON(STORAGE_KEYS.notes, []);
       const cleanTitle = (title || '').trim() || (content.trim().split('\n')[0] || 'Quick Note').slice(0, 48);
-      const item = { id: String(Date.now()) + Math.random().toString(16).slice(2, 6), timestamp: nowStamp(), title: cleanTitle, content: content.trim() };
+      const item = { id: String(Date.now()) + Math.random().toString(16).slice(2, 6), pinned: false, timestamp: nowStamp(), title: cleanTitle, content: content.trim() };
       notes.unshift(item);
       saveJSON(STORAGE_KEYS.notes, notes);
       return item;
+    }
+
+    function downloadFile(filename, content, mime = 'text/markdown;charset=utf-8') {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function renderChecklistView() {
+      const view = $('checklistView');
+      view.replaceChildren();
+      const lines = $('outputText').value.split('\n');
+      if (!lines.some((l) => l.trim())) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No organized notes yet. Type or speak notes on the left and click Organize Note.';
+        view.appendChild(empty);
+        return;
+      }
+      lines.forEach((line, idx) => {
+        const trimmed = line.trim();
+        if (!trimmed) return;
+        const taskMatch = line.match(/^(\s*-\s*\[)([ xX])(\]\s*)(.*)$/);
+        if (taskMatch) {
+          const checked = taskMatch[2].toLowerCase() === 'x';
+          const row = document.createElement('label');
+          row.className = 'cl-task' + (checked ? ' done' : '');
+          const cb = document.createElement('input');
+          cb.type = 'checkbox';
+          cb.checked = checked;
+          cb.addEventListener('change', () => {
+            const currentLines = $('outputText').value.split('\n');
+            if (currentLines[idx] !== undefined) {
+              currentLines[idx] = `${taskMatch[1]}${cb.checked ? 'x' : ' '}${taskMatch[3]}${taskMatch[4]}`;
+              $('outputText').value = currentLines.join('\n');
+            }
+            row.classList.toggle('done', cb.checked);
+          });
+          const span = document.createElement('span');
+          span.textContent = taskMatch[4];
+          row.append(cb, span);
+          view.appendChild(row);
+        } else if (trimmed.startsWith('# ')) {
+          const h3 = document.createElement('h3');
+          h3.textContent = trimmed.slice(2);
+          view.appendChild(h3);
+        } else if (trimmed.startsWith('## ')) {
+          const h4 = document.createElement('h4');
+          h4.textContent = trimmed.slice(3);
+          view.appendChild(h4);
+        } else if (trimmed.startsWith('- ')) {
+          const div = document.createElement('div');
+          div.className = 'cl-bullet';
+          div.textContent = '• ' + trimmed.slice(2);
+          view.appendChild(div);
+        } else {
+          const div = document.createElement('div');
+          div.className = 'cl-plain';
+          div.textContent = trimmed;
+          view.appendChild(div);
+        }
+      });
+    }
+
+    function setChecklistMode(enabled) {
+      state.checklistMode = !!enabled;
+      if (state.checklistMode) {
+        renderChecklistView();
+        $('outputText').style.display = 'none';
+        $('checklistView').classList.add('active');
+        $('toggleChecklistBtn').textContent = 'Edit Text';
+      } else {
+        $('checklistView').classList.remove('active');
+        $('outputText').style.display = 'block';
+        $('toggleChecklistBtn').textContent = 'Checklist View';
+      }
     }
 
     function getLocalWorker() {
@@ -1095,6 +1300,8 @@ Return ONLY valid JSON matching this exact schema:
         $('presetSelect').innerHTML = NOTE_STYLES.map((s) => `<option value="${s}">${s}</option>`).join('');
         $('targetGroup').style.display = 'none';
         $('launchBar').style.display = 'none';
+        $('clarifyBtn').classList.add('hidden');
+        $('toggleChecklistBtn').classList.remove('hidden');
         $('autoCopyLabel').textContent = 'Auto-copy note';
         $('inputPaneTitle').textContent = 'Raw Voice Memo or Rough Notes';
         $('inputText').placeholder = 'Speak with F9 or jot down messy thoughts, tasks, and ideas to organize...';
@@ -1105,11 +1312,15 @@ Return ONLY valid JSON matching this exact schema:
         $('clearOutputBtn').textContent = 'Clear';
         $('copyBtn').textContent = 'Copy Note (Ctrl+Shift+C)';
       } else {
+        setChecklistMode(false);
+        const allPresets = getAllPresets();
         $('styleLabel').textContent = 'Style:';
-        $('presetSelect').innerHTML = Object.keys(PRESETS).map((p) => `<option value="${p}">${p}</option>`).join('');
-        $('presetSelect').value = state.config.preset;
+        $('presetSelect').innerHTML = Object.keys(allPresets).map((p) => `<option value="${p}">${p}</option>`).join('');
+        $('presetSelect').value = allPresets[state.config.preset] ? state.config.preset : 'General';
         $('targetGroup').style.display = 'flex';
         $('launchBar').style.display = 'flex';
+        $('clarifyBtn').classList.remove('hidden');
+        $('toggleChecklistBtn').classList.add('hidden');
         $('autoCopyLabel').textContent = 'Auto-copy prompt';
         $('inputPaneTitle').textContent = 'Your Thoughts (Voice Transcript or Keyboard)';
         $('inputText').placeholder = 'Speak with F9 or type messy thoughts, ideas, or notes here...';
@@ -1179,7 +1390,9 @@ Return ONLY valid JSON matching this exact schema:
       } else if (preset === 'Brainstorm / Creative') {
         prompt = `## Creative Prompt\n${goal}${detailBlock}\n\n## Context & Style${stackLine || '\n- Target: ' + targetAi}${extra}\n\n## Output Format\nGive me 5 diverse, concrete ideas—ranging from practical to bold—with a short pitch for each.`;
       } else {
-        prompt = `## Goal\n${goal}${detailBlock}\n\n## Context\n- Target AI: ${targetAi}${stackLine}${extra}\n\n## Output Expectations\nBe clear, direct, and actionable. Call out any important assumptions briefly.`;
+        const customGuide = getAllPresets()[preset];
+        const customBlock = (customGuide && !PRESETS[preset]) ? `\n\n## Template Instructions (${preset})\n${customGuide}` : '';
+        prompt = `## Goal\n${goal}${detailBlock}\n\n## Context\n- Target AI: ${targetAi}${stackLine}${extra}${customBlock}\n\n## Output Expectations\nBe clear, direct, and actionable. Call out any important assumptions briefly.`;
       }
 
       return {
@@ -1345,6 +1558,7 @@ Return ONLY valid JSON matching this exact schema:
     function applyResult(res, isNote = false) {
       if (res.transcript) $('inputText').value = res.transcript;
       $('outputText').value = res.prompt || '';
+      if (isNote && state.checklistMode) renderChecklistView();
       $('assumptionsStrip').textContent = (res.assumptions && res.assumptions.length)
         ? 'Notes / tweaks: ' + res.assumptions.join('  •  ')
         : '';
@@ -1648,107 +1862,305 @@ Return ONLY valid JSON matching this exact schema:
       reader.readAsDataURL(blob);
     }
 
-    function openNotes() {
-      const notes = loadJSON(STORAGE_KEYS.notes, []);
+    function renderNotesList() {
+      const q = ($('notesSearchInput').value || '').trim().toLowerCase();
+      const notes = loadJSON(STORAGE_KEYS.notes, [])
+        .filter((n) => !q || (n.title + ' ' + n.content).toLowerCase().includes(q))
+        .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
       const box = $('notesList');
       box.replaceChildren();
       if (!notes.length) {
         const empty = document.createElement('p');
         empty.className = 'hint';
-        empty.textContent = 'No saved notes yet. Type anything and press Ctrl+S to save a note!';
+        empty.textContent = q ? 'No matching notes found.' : 'No saved notes yet. Type anything and press Ctrl+S to save a note!';
         box.appendChild(empty);
-      } else {
-        notes.forEach((n) => {
-          const item = document.createElement('div');
-          item.className = 'list-item';
-
-          const info = document.createElement('div');
-          const h4 = document.createElement('h4');
-          h4.textContent = n.title + ' ';
-          const ts = document.createElement('span');
-          ts.className = 'hint';
-          ts.textContent = `(${n.timestamp})`;
-          h4.appendChild(ts);
-
-          const p = document.createElement('p');
-          p.textContent = n.content;
-          info.append(h4, p);
-
-          const actions = document.createElement('div');
-          actions.className = 'item-actions';
-
-          const toPromptBtn = document.createElement('button');
-          toPromptBtn.className = 'btn-primary';
-          toPromptBtn.textContent = 'To Prompt';
-          toPromptBtn.addEventListener('click', () => {
-            $('modeSelect').value = 'AI Prompt';
-            $('inputText').value = n.content;
-            closeModal('notesModal');
-            setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
-          });
-
-          const delBtn = document.createElement('button');
-          delBtn.className = 'btn-danger';
-          delBtn.textContent = 'Delete';
-          delBtn.addEventListener('click', () => {
-            const remaining = loadJSON(STORAGE_KEYS.notes, []).filter((x) => x.id !== n.id);
-            saveJSON(STORAGE_KEYS.notes, remaining);
-            openNotes();
-          });
-
-          actions.append(toPromptBtn, delBtn);
-          item.append(info, actions);
-          box.appendChild(item);
-        });
+        return;
       }
+      notes.forEach((n) => {
+        const item = document.createElement('div');
+        item.className = 'list-item';
+
+        const info = document.createElement('div');
+        const h4 = document.createElement('h4');
+        h4.textContent = (n.pinned ? '★ ' : '') + n.title + ' ';
+        const ts = document.createElement('span');
+        ts.className = 'hint';
+        ts.textContent = `(${n.timestamp})`;
+        h4.appendChild(ts);
+
+        const p = document.createElement('p');
+        p.textContent = n.content;
+        info.append(h4, p);
+
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+
+        const pinBtn = document.createElement('button');
+        pinBtn.className = 'pin-btn' + (n.pinned ? ' pinned' : '');
+        pinBtn.textContent = n.pinned ? '★' : '☆';
+        pinBtn.title = n.pinned ? 'Unpin note' : 'Pin note to top';
+        pinBtn.addEventListener('click', () => {
+          const all = loadJSON(STORAGE_KEYS.notes, []).map((x) => x.id === n.id ? { ...x, pinned: !x.pinned } : x);
+          saveJSON(STORAGE_KEYS.notes, all);
+          renderNotesList();
+        });
+
+        const openBtn = document.createElement('button');
+        openBtn.className = 'btn-secondary';
+        openBtn.textContent = 'Open';
+        openBtn.addEventListener('click', () => {
+          $('modeSelect').value = 'Quick Note';
+          applyModeUI();
+          $('outputText').value = n.content;
+          setChecklistMode(true);
+          closeModal('notesModal');
+          setStatus(`Loaded note "${n.title}" in Checklist View.`, '--accent');
+        });
+
+        const toPromptBtn = document.createElement('button');
+        toPromptBtn.className = 'btn-primary';
+        toPromptBtn.textContent = 'To Prompt';
+        toPromptBtn.addEventListener('click', () => {
+          $('modeSelect').value = 'AI Prompt';
+          applyModeUI();
+          $('inputText').value = n.content;
+          closeModal('notesModal');
+          setStatus('Note loaded — press Ctrl+Enter to turn it into an AI prompt.', '--accent');
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn-danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+          const remaining = loadJSON(STORAGE_KEYS.notes, []).filter((x) => x.id !== n.id);
+          saveJSON(STORAGE_KEYS.notes, remaining);
+          renderNotesList();
+        });
+
+        actions.append(pinBtn, openBtn, toPromptBtn, delBtn);
+        item.append(info, actions);
+        box.appendChild(item);
+      });
+    }
+
+    function openNotes() {
+      $('notesSearchInput').value = '';
+      renderNotesList();
       openModal('notesModal');
     }
 
-    function openHistory() {
-      const items = loadJSON(STORAGE_KEYS.history, []);
+    function renderHistoryList() {
+      const q = ($('historySearchInput').value || '').trim().toLowerCase();
+      const items = loadJSON(STORAGE_KEYS.history, [])
+        .map((h, idx) => ({ ...h, _idx: idx }))
+        .filter((h) => !q || (h.title + ' ' + h.prompt + ' ' + (h.preset || '')).toLowerCase().includes(q))
+        .sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
       const box = $('historyList');
       box.replaceChildren();
       if (!items.length) {
         const empty = document.createElement('p');
         empty.className = 'hint';
-        empty.textContent = 'No prompt history yet.';
+        empty.textContent = q ? 'No matching prompts found.' : 'No prompt history yet.';
         box.appendChild(empty);
-      } else {
-        items.forEach((h) => {
-          const item = document.createElement('div');
-          item.className = 'list-item';
-
-          const info = document.createElement('div');
-          const h4 = document.createElement('h4');
-          h4.textContent = h.title + ' ';
-          const meta = document.createElement('span');
-          meta.className = 'hint';
-          meta.textContent = `[${h.timestamp} • ${h.preset}]`;
-          h4.appendChild(meta);
-
-          const p = document.createElement('p');
-          p.textContent = h.prompt;
-          info.append(h4, p);
-
-          const actions = document.createElement('div');
-          actions.className = 'item-actions';
-
-          const copyBtn = document.createElement('button');
-          copyBtn.className = 'btn-success';
-          copyBtn.textContent = 'Copy';
-          copyBtn.addEventListener('click', () => {
-            $('inputText').value = h.transcript || '';
-            $('outputText').value = h.prompt || '';
-            copyText(h.prompt || '');
-            closeModal('historyModal');
-          });
-
-          actions.appendChild(copyBtn);
-          item.append(info, actions);
-          box.appendChild(item);
-        });
+        return;
       }
+      items.forEach((h) => {
+        const item = document.createElement('div');
+        item.className = 'list-item';
+
+        const info = document.createElement('div');
+        const h4 = document.createElement('h4');
+        h4.textContent = (h.pinned ? '★ ' : '') + h.title + ' ';
+        const meta = document.createElement('span');
+        meta.className = 'hint';
+        meta.textContent = `[${h.timestamp} • ${h.preset}]`;
+        h4.appendChild(meta);
+
+        const p = document.createElement('p');
+        p.textContent = h.prompt;
+        info.append(h4, p);
+
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+
+        const pinBtn = document.createElement('button');
+        pinBtn.className = 'pin-btn' + (h.pinned ? ' pinned' : '');
+        pinBtn.textContent = h.pinned ? '★' : '☆';
+        pinBtn.title = h.pinned ? 'Unpin prompt' : 'Pin favorite prompt';
+        pinBtn.addEventListener('click', () => {
+          const all = loadJSON(STORAGE_KEYS.history, []);
+          if (all[h._idx]) {
+            all[h._idx].pinned = !all[h._idx].pinned;
+            saveJSON(STORAGE_KEYS.history, all);
+          }
+          renderHistoryList();
+        });
+
+        const copyBtn = document.createElement('button');
+        copyBtn.className = 'btn-success';
+        copyBtn.textContent = 'Copy';
+        copyBtn.addEventListener('click', () => {
+          $('inputText').value = h.transcript || '';
+          $('outputText').value = h.prompt || '';
+          copyText(h.prompt || '');
+          closeModal('historyModal');
+        });
+
+        actions.append(pinBtn, copyBtn);
+        item.append(info, actions);
+        box.appendChild(item);
+      });
+    }
+
+    function openHistory() {
+      $('historySearchInput').value = '';
+      renderHistoryList();
       openModal('historyModal');
+    }
+
+    function renderTemplatesList() {
+      const list = loadJSON(STORAGE_KEYS.templates, []);
+      const box = $('templatesList');
+      box.replaceChildren();
+      if (!list.length) {
+        const empty = document.createElement('p');
+        empty.className = 'hint';
+        empty.textContent = 'No custom templates yet. Create one above and it will appear right in the Style dropdown!';
+        box.appendChild(empty);
+        return;
+      }
+      list.forEach((tpl) => {
+        const item = document.createElement('div');
+        item.className = 'list-item';
+
+        const info = document.createElement('div');
+        const h4 = document.createElement('h4');
+        h4.textContent = tpl.name;
+        const p = document.createElement('p');
+        p.textContent = tpl.instructions;
+        info.append(h4, p);
+
+        const actions = document.createElement('div');
+        actions.className = 'item-actions';
+
+        const useBtn = document.createElement('button');
+        useBtn.className = 'btn-primary';
+        useBtn.textContent = 'Use';
+        useBtn.addEventListener('click', () => {
+          $('modeSelect').value = 'AI Prompt';
+          state.config.preset = tpl.name;
+          saveConfigMetadata();
+          applyModeUI();
+          closeModal('templatesModal');
+          setStatus(`Template "${tpl.name}" selected!`, '--success');
+        });
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'btn-danger';
+        delBtn.textContent = 'Delete';
+        delBtn.addEventListener('click', () => {
+          const remaining = loadJSON(STORAGE_KEYS.templates, []).filter((x) => x.name !== tpl.name);
+          saveJSON(STORAGE_KEYS.templates, remaining);
+          applyModeUI();
+          renderTemplatesList();
+        });
+
+        actions.append(useBtn, delBtn);
+        item.append(info, actions);
+        box.appendChild(item);
+      });
+    }
+
+    function openTemplates() {
+      renderTemplatesList();
+      openModal('templatesModal');
+    }
+
+    function buildOfflineClarifyQuestions(raw, preset) {
+      const lower = raw.toLowerCase();
+      const qs = [];
+      if (preset === 'Coding / App' || /\b(app|program|script|tool|website|code|game)\b/.test(lower)) {
+        if (!/\b(python|javascript|typescript|rust|bash|html|react|go|c\+\+)\b/.test(lower)) {
+          qs.push({ q: 'Preferred language or stack?', placeholder: 'e.g., Python, HTML/JS, Bash, React, or let the AI choose' });
+        }
+        if (!/\b(linux|steam deck|windows|mac|web|mobile|android|ios)\b/.test(lower)) {
+          qs.push({ q: 'Target platform?', placeholder: 'e.g., Steam Deck / Linux, Web browser, Windows, Cross-platform' });
+        }
+        qs.push({ q: 'Scope: quick MVP or full polished version?', placeholder: 'e.g., Simple working MVP first, or full UI + tests' });
+      } else if (preset === 'Debugging') {
+        qs.push({ q: 'What exact error message or unexpected behavior happens?', placeholder: 'Paste error text or describe what breaks' });
+        qs.push({ q: 'What have you already tried?', placeholder: 'e.g., restarted, updated packages, checked logs' });
+        qs.push({ q: 'What OS / environment is this running in?', placeholder: 'e.g., SteamOS Linux, Chrome, Python 3.12' });
+      } else {
+        qs.push({ q: 'Who is the audience or goal?', placeholder: 'e.g., For myself, teammates, beginners, public users' });
+        qs.push({ q: 'Desired tone or format?', placeholder: 'e.g., Short bullet points, step-by-step guide, casual, formal' });
+        qs.push({ q: 'Any must-include constraints or things to avoid?', placeholder: 'e.g., Free tools only, no heavy dependencies, under 5 minutes' });
+      }
+      return qs.slice(0, 3);
+    }
+
+    async function openClarifyFlow() {
+      const raw = $('inputText').value.trim();
+      if (!raw) {
+        setStatus('Type or speak your rough idea first, then click Clarify First.', '--warning');
+        $('inputText').focus();
+        return;
+      }
+      const pkey = state.config.provider || 'offline';
+      const meta = PROVIDERS[pkey] || PROVIDERS.offline;
+      let questions = buildOfflineClarifyQuestions(raw, $('presetSelect').value);
+
+      if (pkey !== 'offline' && pkey !== 'webllm' && (!meta.requiresKey || state.config.api_key)) {
+        $('clarifyBtn').disabled = true;
+        setStatus(`Generating tailored clarifying questions with ${pkey}...`, '--accent');
+        try {
+          const sys = 'You are PromptSpeak. Given a rough user request, return ONLY valid JSON: {"questions":["Q1?","Q2?","Q3?"]} with 2 to 3 short, high-value clarifying questions that would make the final AI prompt much clearer.';
+          let parsedText = '';
+          if (pkey === 'gemini') {
+            const data = await callGemini(state.config.api_key, state.config.model, {
+              systemInstruction: { parts: [{ text: sys }] },
+              contents: [{ role: 'user', parts: [{ text: raw }] }],
+              generationConfig: { temperature: 0.3, responseMimeType: 'application/json' },
+            });
+            parsedText = (((data.candidates || [])[0] || {}).content || {}).parts?.map((p) => p.text || '').join('') || '';
+          } else {
+            const res = await callOpenAICompatible(pkey, state.config.api_key, state.config.model, state.config.custom_base_url, sys, raw);
+            parsedText = res.prompt || '';
+          }
+          const cleaned = parsedText.replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/, '').trim();
+          const obj = JSON.parse(cleaned);
+          if (Array.isArray(obj.questions) && obj.questions.length) {
+            questions = obj.questions.slice(0, 3).map((q) => ({ q: String(q), placeholder: 'Your answer (optional)...' }));
+          }
+        } catch {
+          // Fall back cleanly to instant smart questions
+        } finally {
+          $('clarifyBtn').disabled = false;
+        }
+      }
+
+      state.clarifyQuestions = questions;
+      const box = $('clarifyQuestionsBox');
+      box.replaceChildren();
+      const intro = document.createElement('p');
+      intro.className = 'hint';
+      intro.textContent = 'Answer whichever questions help (leave any blank to skip), then click Build Final Prompt:';
+      box.appendChild(intro);
+
+      questions.forEach((item, idx) => {
+        const field = document.createElement('div');
+        field.className = 'field';
+        const lbl = document.createElement('label');
+        lbl.textContent = `${idx + 1}. ${item.q}`;
+        const inp = document.createElement('input');
+        inp.type = 'text';
+        inp.id = `clarifyAns_${idx}`;
+        inp.placeholder = item.placeholder || 'Your answer...';
+        field.append(lbl, inp);
+        box.appendChild(field);
+      });
+
+      openModal('clarifyModal');
     }
 
     $('modeSelect').onchange = applyModeUI;
@@ -1763,16 +2175,130 @@ Return ONLY valid JSON matching this exact schema:
     $('clearOutputBtn').onclick = () => {
       $('outputText').value = '';
       $('assumptionsStrip').textContent = '';
+      if (state.checklistMode) renderChecklistView();
       setStatus($('modeSelect').value === 'Quick Note' ? 'Organized Notes & Lists cleared.' : 'Optimized AI Prompt cleared.');
     };
     $('resetAllBtn').onclick = () => {
       $('inputText').value = '';
       $('outputText').value = '';
       $('assumptionsStrip').textContent = '';
+      if (state.checklistMode) renderChecklistView();
       $('timerText').textContent = '00:00';
       $('inputText').focus();
       setStatus('Workspace reset — ready for a fresh prompt or note.', '--muted');
     };
+    $('toggleChecklistBtn').onclick = () => setChecklistMode(!state.checklistMode);
+    $('exportMdBtn').onclick = () => {
+      const content = $('outputText').value.trim();
+      if (!content) {
+        setStatus('Nothing to export yet.', '--warning');
+        return;
+      }
+      const isNote = $('modeSelect').value === 'Quick Note';
+      const stamp = nowStamp().replace(/[: ]/g, '-');
+      downloadFile(`promptspeak-${isNote ? 'note' : 'prompt'}-${stamp}.md`, content + '\n');
+      setStatus('Exported Markdown (.md) file!', '--success');
+    };
+    $('exportAllNotesBtn').onclick = () => {
+      const notes = loadJSON(STORAGE_KEYS.notes, []);
+      if (!notes.length) {
+        setStatus('No saved notes to export.', '--warning');
+        return;
+      }
+      const combined = notes.map((n) => `<!-- ${n.timestamp} -->\n${n.content}`).join('\n\n---\n\n');
+      downloadFile(`promptspeak-all-notes-${nowStamp().replace(/[: ]/g, '-')}.md`, combined + '\n');
+      setStatus(`Exported ${notes.length} notes to Markdown!`, '--success');
+    };
+    $('notesSearchInput').oninput = renderNotesList;
+    $('historySearchInput').oninput = renderHistoryList;
+    $('templatesBtn').onclick = openTemplates;
+    $('addTemplateBtn').onclick = () => {
+      const name = $('tplNameInput').value.trim();
+      const instructions = $('tplBodyInput').value.trim();
+      if (!name || !instructions) {
+        setStatus('Enter both a template name and instructions.', '--warning');
+        return;
+      }
+      const list = loadJSON(STORAGE_KEYS.templates, []).filter((t) => t.name !== name);
+      list.unshift({ name, instructions });
+      saveJSON(STORAGE_KEYS.templates, list);
+      $('tplNameInput').value = '';
+      $('tplBodyInput').value = '';
+      applyModeUI();
+      renderTemplatesList();
+      setStatus(`Saved custom template "${name}"!`, '--success');
+    };
+    $('exportTemplatesBtn').onclick = () => {
+      const list = loadJSON(STORAGE_KEYS.templates, []);
+      downloadFile('promptspeak-templates.json', JSON.stringify(list, null, 2), 'application/json;charset=utf-8');
+      setStatus(`Exported ${list.length} templates to JSON!`, '--success');
+    };
+    $('importTemplatesBtn').onclick = () => $('importTemplatesFile').click();
+    $('importTemplatesFile').onchange = (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result));
+          if (!Array.isArray(parsed)) throw new Error('Expected a JSON array of templates.');
+          const existing = loadJSON(STORAGE_KEYS.templates, []);
+          let added = 0;
+          parsed.forEach((item) => {
+            if (item && typeof item.name === 'string' && typeof item.instructions === 'string') {
+              const name = item.name.trim().slice(0, 60);
+              const instructions = item.instructions.trim().slice(0, 2000);
+              if (name && instructions) {
+                const idx = existing.findIndex((x) => x.name === name);
+                if (idx >= 0) existing[idx] = { name, instructions };
+                else existing.unshift({ name, instructions });
+                added++;
+              }
+            }
+          });
+          saveJSON(STORAGE_KEYS.templates, existing);
+          applyModeUI();
+          renderTemplatesList();
+          setStatus(`Imported ${added} template(s)!`, '--success');
+        } catch (err) {
+          setStatus('Template import failed: ' + err.message, '--record');
+        }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    };
+    $('clarifyBtn').onclick = openClarifyFlow;
+    $('applyClarifyBtn').onclick = () => {
+      const extras = [];
+      state.clarifyQuestions.forEach((item, idx) => {
+        const el = $(`clarifyAns_${idx}`);
+        const ans = el ? el.value.trim() : '';
+        if (ans) extras.push(`${item.q} ${ans}`);
+      });
+      if (extras.length) {
+        const base = $('inputText').value.trim();
+        $('inputText').value = `${base}\n\nAdditional details:\n- ${extras.join('\n- ')}`;
+      }
+      closeModal('clarifyModal');
+      generateFromText();
+    };
+
+    // PWA install prompt & Service Worker registration
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      $('installAppBtn').classList.remove('hidden');
+    });
+    $('installAppBtn').onclick = async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      $('installAppBtn').classList.add('hidden');
+    };
+    if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
+    }
     $('settingsBtn').onclick = () => openModal('settingsModal');
     $('notesBtn').onclick = openNotes;
     $('historyBtn').onclick = openHistory;

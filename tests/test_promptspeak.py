@@ -371,6 +371,11 @@ class SecurityInputValidationTests(unittest.TestCase):
 
         self.assertIn("Content-Security-Policy", docs_html)
         self.assertIn('name="referrer" content="no-referrer"', docs_html)
+        self.assertIn('rel="manifest" href="./manifest.json"', docs_html)
+        manifest = json.loads((root / "docs" / "manifest.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["short_name"], "PromptSpeak")
+        self.assertTrue((root / "docs" / "sw.js").exists())
+        self.assertTrue((root / "docs" / "icon.svg").exists())
 
 
 class FreeProvidersAndFreebuffTests(unittest.TestCase):

@@ -1,0 +1,17 @@
+{
+  "name": "PromptSpeak — Voice, Keyboard & Notes to AI Prompt",
+  "short_name": "PromptSpeak",
+  "description": "Turn spoken thoughts, voice memos, or rough notes into clean AI prompts and organized checklists.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#11131a",
+  "theme_color": "#1a1d28",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
