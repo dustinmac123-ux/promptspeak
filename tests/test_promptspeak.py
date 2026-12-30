@@ -27,7 +27,9 @@ from promptspeak.gemini_client import (
     text_to_prompt,
 )
 from promptspeak.providers import (
+    generate_note_from_text,
     generate_prompt_from_text,
+    offline_format_note,
     offline_format_prompt,
     test_provider_connection,
     validate_base_url,
@@ -424,6 +426,21 @@ class FreeProvidersAndFreebuffTests(unittest.TestCase):
             target_ai="Freebuff (Free Coding Agent)",
         )
         self.assertEqual(res.title, "Freebuff Refactor")
+
+    def test_offline_note_organizer_creates_lists_and_checklists(self) -> None:
+        res = offline_format_note(
+            "Remember to buy milk; also need to fix the login bug. Great idea for a dark theme.",
+            "Smart Auto",
+        )
+        self.assertIn("## Action Items", res.prompt)
+        self.assertIn("- [ ] Remember to buy milk", res.prompt)
+        self.assertIn("- [ ] Need to fix the login bug.", res.prompt)
+        self.assertIn("## Notes & Ideas", res.prompt)
+        self.assertIn("- Great idea for a dark theme.", res.prompt)
+
+        checklist = generate_note_from_text("offline", "", "smart-instant", "Item one\nItem two", "To-Do Checklist")
+        self.assertIn("- [ ] Item one", checklist.prompt)
+        self.assertIn("- [ ] Item two", checklist.prompt)
 
     def test_validate_base_url_blocks_ssrf_schemes_and_private_http(self) -> None:
         self.assertEqual(validate_base_url("https://api.groq.com/openai/v1/"), "https://api.groq.com/openai/v1")

@@ -13,10 +13,12 @@ from .config import PROVIDERS
 from .gemini_client import (
     GeminiError,
     PromptResult,
+    _build_note_system_instruction,
     _build_system_instruction,
     audio_to_note as gemini_audio_to_note,
     audio_to_prompt as gemini_audio_to_prompt,
     test_api_key as gemini_test_api_key,
+    text_to_note as gemini_text_to_note,
     text_to_prompt as gemini_text_to_prompt,
 )
 
@@ -286,6 +288,89 @@ def offline_format_prompt(
         prompt=prompt,
         assumptions=["Formatted instantly with Smart Free Mode (0ms wait, no API key needed)."],
     )
+
+
+def offline_format_note(raw_text: str, note_style: str = "Smart Auto") -> PromptResult:
+    """Zero-key, instant organizer that turns rough thoughts into clean lists and checklists."""
+    cleaned = raw_text.strip()
+    if not cleaned:
+        raise GeminiError("Type or record a note first.")
+
+    # Split by newlines, bullet markers, semicolons, sentence boundaries, or spoken list separators
+    raw_items = re.split(
+        r"[\r\n]+|;\s*|(?<=[.!?])\s+|\s+(?:and also|also|next|then|plus)\s+",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
+    items: list[str] = []
+    for item in raw_items:
+        s = re.sub(r"^(?:[-*•]\s*|\d+[.)]\s*|um+\s+|uh+\s+|so+\s+|also\s+|and\s+)+", "", item.strip(), flags=re.IGNORECASE)
+        s = s.strip()
+        if s:
+            items.append(s[0].upper() + s[1:])
+
+    if not items:
+        items = [cleaned]
+
+    action_re = re.compile(
+        r"\b(need to|todo|to-do|remember to|don't forget|buy|get|pick up|fix|call|email|send|finish|check|update|install|make sure)\b",
+        flags=re.IGNORECASE,
+    )
+
+    title_words = re.split(r"\s+", items[0])
+    title = " ".join(title_words[:6]).rstrip(".,!?;:") or "Organized Note"
+
+    if note_style == "To-Do Checklist":
+        body = f"# {title}\n\n## Checklist\n" + "\n".join(f"- [ ] {i}" for i in items)
+    elif note_style == "Bullet List":
+        body = f"# {title}\n\n## Notes\n" + "\n".join(f"- {i}" for i in items)
+    else:
+        tasks = [i for i in items if action_re.search(i)]
+        notes = [i for i in items if i not in tasks]
+        sections = [f"# {title}"]
+        if tasks:
+            sections.append("## Action Items\n" + "\n".join(f"- [ ] {t}" for t in tasks))
+        if notes:
+            sections.append("## Notes & Ideas\n" + "\n".join(f"- {n}" for n in notes))
+        body = "\n\n".join(sections)
+
+    return PromptResult(
+        title=title,
+        transcript=cleaned,
+        prompt=body,
+        assumptions=["Organized instantly into structured lists & checklists (saved to Notes)."],
+    )
+
+
+def generate_note_from_text(
+    provider: str,
+    api_key: str,
+    model: str,
+    raw_text: str,
+    note_style: str = "Smart Auto",
+    custom_base_url: str = "",
+) -> PromptResult:
+    if provider == "offline":
+        return offline_format_note(raw_text, note_style)
+    if provider == "gemini":
+        return gemini_text_to_note(api_key, model, raw_text, note_style)
+
+    cleaned = raw_text.strip()
+    if not cleaned:
+        raise GeminiError("Type or record a note first.")
+    base_url = _resolve_base_url(provider, custom_base_url)
+    data = _openai_chat_request(
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+        system_prompt=_build_note_system_instruction(note_style),
+        user_prompt="Organize these rough notes into clean lists, sections, and checklists:\n\n" + cleaned,
+    )
+    content = (((data.get("choices") or [{}])[0]).get("message") or {}).get("content", "")
+    if not content:
+        raise GeminiError(f"{provider} returned an empty response.")
+    return _clean_text_json(content, cleaned)
 
 
 def generate_prompt_from_text(

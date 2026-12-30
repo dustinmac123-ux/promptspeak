@@ -209,34 +209,42 @@ def audio_to_prompt(
     return _parse_response(data)
 
 
+def _build_note_system_instruction(note_style: str = "Smart Auto") -> str:
+    return f"""You are PromptSpeak in Note Taking mode ({note_style}).
+Turn the user's spoken or typed rough thoughts into clean, well-organized notes and lists.
+Rules:
+1. Preserve all facts, names, numbers, and items without inventing new ones.
+2. Organize into clear Markdown sections when appropriate: a short `# Title`, clean `- ` bullet points for notes/ideas, and `- [ ] ` checkboxes for any tasks, reminders, or to-do items.
+3. Honor any self-corrections.
+
+Return ONLY valid JSON:
+{{
+  "title": "Short 3-6 word note title",
+  "transcript": "Faithful transcription or cleaned input",
+  "prompt": "The organized Markdown notes and lists",
+  "assumptions": []
+}}
+"""
+
+
 def audio_to_note(
     api_key: str,
     model: str,
     wav_bytes: bytes,
     mime_type: str = "audio/wav",
+    note_style: str = "Smart Auto",
 ) -> PromptResult:
-    """Transcribe voice into a clean, well-organized personal note."""
+    """Transcribe voice into organized notes, bullet lists, and checklists."""
     safe_mime = _validate_audio(wav_bytes, mime_type)
     audio_b64 = base64.b64encode(wav_bytes).decode("ascii")
-    system_prompt = """You are PromptSpeak in Quick Note mode.
-Listen to the user's spoken note, transcribe it faithfully, and format a clean, easy-to-read note (using short bullet points only when helpful) without adding invented information.
-
-Return ONLY valid JSON:
-{
-  "title": "Short 3-6 word note title",
-  "transcript": "Faithful transcription of what the user said",
-  "prompt": "The clean, formatted note text",
-  "assumptions": []
-}
-"""
     payload = {
-        "systemInstruction": {"parts": [{"text": system_prompt}]},
+        "systemInstruction": {"parts": [{"text": _build_note_system_instruction(note_style)}]},
         "contents": [
             {
                 "role": "user",
                 "parts": [
                     {"inlineData": {"mimeType": safe_mime, "data": audio_b64}},
-                    {"text": "Transcribe and organize this voice memo into a clean note."},
+                    {"text": "Transcribe and organize this voice memo into clean notes, lists, and action items."},
                 ],
             }
         ],
@@ -247,6 +255,38 @@ Return ONLY valid JSON:
     }
     data = _post_gemini(api_key, model, payload)
     return _parse_response(data)
+
+
+def text_to_note(
+    api_key: str,
+    model: str,
+    raw_text: str,
+    note_style: str = "Smart Auto",
+) -> PromptResult:
+    """Organize rough typed notes into clean Markdown lists and checklists."""
+    cleaned = raw_text.strip()
+    if not cleaned:
+        raise GeminiError("Type or record a note first.")
+    payload = {
+        "systemInstruction": {"parts": [{"text": _build_note_system_instruction(note_style)}]},
+        "contents": [
+            {
+                "role": "user",
+                "parts": [
+                    {"text": "Organize these rough notes into clean lists, sections, and checklists:\n\n" + cleaned}
+                ],
+            }
+        ],
+        "generationConfig": {
+            "temperature": 0.2,
+            "responseMimeType": "application/json",
+        },
+    }
+    data = _post_gemini(api_key, model, payload)
+    res = _parse_response(data)
+    if not res.transcript:
+        res.transcript = cleaned
+    return res
 
 
 def text_to_prompt(

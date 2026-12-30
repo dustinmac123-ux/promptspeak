@@ -22,7 +22,12 @@ from .config import (
     NotesStore,
 )
 from .gemini_client import GeminiError, PromptResult
-from .providers import generate_prompt_from_audio, generate_prompt_from_text, test_provider_connection
+from .providers import (
+    generate_note_from_text,
+    generate_prompt_from_audio,
+    generate_prompt_from_text,
+    test_provider_connection,
+)
 
 
 # Modern dark palette (Steam Deck / Catppuccin Mocha inspired)
@@ -865,25 +870,27 @@ class PromptSpeakApp(tk.Tk):
             width=12,
         )
         mode_box.pack(side="left", padx=(6, 14))
+        mode_box.bind("<<ComboboxSelected>>", self._on_mode_changed)
 
-        tk.Label(
+        self.style_label = tk.Label(
             controls,
             text="Style:",
             bg=COLORS["bg"],
             fg=COLORS["muted"],
             font=("Sans", 10),
-        ).pack(side="left")
+        )
+        self.style_label.pack(side="left")
 
         self.preset_var = tk.StringVar(value=self.config_obj.preset)
-        preset_box = ttk.Combobox(
+        self.preset_box = ttk.Combobox(
             controls,
             textvariable=self.preset_var,
             values=list(PRESETS.keys()),
             state="readonly",
             width=20,
         )
-        preset_box.pack(side="left", padx=(6, 16))
-        preset_box.bind("<<ComboboxSelected>>", self._on_controls_changed)
+        self.preset_box.pack(side="left", padx=(6, 16))
+        self.preset_box.bind("<<ComboboxSelected>>", self._on_controls_changed)
 
         tk.Label(
             controls,
@@ -997,13 +1004,14 @@ class PromptSpeakApp(tk.Tk):
         left_bar = tk.Frame(left_pane, bg=COLORS["surface"])
         left_bar.pack(fill="x", padx=12, pady=(10, 6))
 
-        tk.Label(
+        self.left_title_label = tk.Label(
             left_bar,
             text="Your Thoughts (Voice Transcript or Keyboard)",
             bg=COLORS["surface"],
             fg=COLORS["text"],
             font=("Sans", 11, "bold"),
-        ).pack(side="left")
+        )
+        self.left_title_label.pack(side="left")
 
         tk.Button(
             left_bar,
@@ -1086,13 +1094,14 @@ class PromptSpeakApp(tk.Tk):
         right_bar = tk.Frame(right_pane, bg=COLORS["surface"])
         right_bar.pack(fill="x", padx=12, pady=(10, 6))
 
-        tk.Label(
+        self.right_title_label = tk.Label(
             right_bar,
             text="Optimized AI Prompt",
             bg=COLORS["surface"],
             fg=COLORS["success"],
             font=("Sans", 11, "bold"),
-        ).pack(side="left")
+        )
+        self.right_title_label.pack(side="left")
 
         self.copy_btn = tk.Button(
             right_bar,
@@ -1207,8 +1216,28 @@ class PromptSpeakApp(tk.Tk):
         webbrowser.open(url)
         self.set_status(f"Opened {name} (prompt copied to clipboard — just paste!).", COLORS["success"])
 
+    def _on_mode_changed(self, _event=None) -> None:
+        is_note = self.mode_var.get() == "Quick Note"
+        if is_note:
+            self.style_label.configure(text="Note Format:")
+            self.preset_box.configure(values=["Smart Auto", "Bullet List", "To-Do Checklist", "Summary + Action Items"])
+            self.preset_var.set("Smart Auto")
+            self.left_title_label.configure(text="Raw Voice Memo or Rough Notes")
+            self.right_title_label.configure(text="Organized Notes & Lists")
+            self.generate_btn.configure(text="Organize Note  (Ctrl+Enter)")
+            self.copy_btn.configure(text="Copy Note  (Ctrl+Shift+C)")
+        else:
+            self.style_label.configure(text="Style:")
+            self.preset_box.configure(values=list(PRESETS.keys()))
+            self.preset_var.set(self.config_obj.preset)
+            self.left_title_label.configure(text="Your Thoughts (Voice Transcript or Keyboard)")
+            self.right_title_label.configure(text="Optimized AI Prompt")
+            self.generate_btn.configure(text="Generate Prompt  (Ctrl+Enter)")
+            self.copy_btn.configure(text="Copy Prompt  (Ctrl+Shift+C)")
+
     def _on_controls_changed(self, _event=None) -> None:
-        self.config_obj.preset = self.preset_var.get()
+        if self.mode_var.get() != "Quick Note":
+            self.config_obj.preset = self.preset_var.get()
         self.config_obj.target_ai = self.target_var.get()
         self.config_obj.auto_copy = bool(self.auto_copy_var.get())
         self.config_obj.save()
@@ -1350,7 +1379,13 @@ class PromptSpeakApp(tk.Tk):
             return
 
         self._set_busy(True)
-        self.set_status(f"Polishing your prompt with {self.config_obj.provider}/{self.config_obj.model}...", COLORS["accent"])
+        is_note = self.mode_var.get() == "Quick Note"
+        self.set_status(
+            f"Organizing your notes & lists with {self.config_obj.provider}..."
+            if is_note
+            else f"Polishing your prompt with {self.config_obj.provider}/{self.config_obj.model}...",
+            COLORS["accent"],
+        )
 
         preset = self.preset_var.get()
         target_ai = self.target_var.get()
@@ -1362,17 +1397,28 @@ class PromptSpeakApp(tk.Tk):
 
         def worker() -> None:
             try:
-                result = generate_prompt_from_text(
-                    provider=provider,
-                    api_key=api_key,
-                    model=model,
-                    raw_text=raw_text,
-                    preset=preset,
-                    target_ai=target_ai,
-                    custom_instructions=custom,
-                    custom_base_url=base_url,
-                )
-                self.after(0, lambda: self._on_generation_success(result, preset, target_ai))
+                if is_note:
+                    result = generate_note_from_text(
+                        provider=provider,
+                        api_key=api_key,
+                        model=model,
+                        raw_text=raw_text,
+                        note_style=preset,
+                        custom_base_url=base_url,
+                    )
+                    self.after(0, lambda: self._on_note_audio_success(result))
+                else:
+                    result = generate_prompt_from_text(
+                        provider=provider,
+                        api_key=api_key,
+                        model=model,
+                        raw_text=raw_text,
+                        preset=preset,
+                        target_ai=target_ai,
+                        custom_instructions=custom,
+                        custom_base_url=base_url,
+                    )
+                    self.after(0, lambda: self._on_generation_success(result, preset, target_ai))
             except Exception as exc:
                 self.after(0, lambda: self._on_generation_error(exc))
 

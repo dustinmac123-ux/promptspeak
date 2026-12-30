@@ -14,7 +14,12 @@ from typing import Any
 from . import __version__
 from .config import AVAILABLE_MODELS, FREE_SERVICES, PRESETS, PROVIDERS, TARGET_AIS, AppConfig, HistoryStore, NotesStore
 from .gemini_client import GeminiError
-from .providers import generate_prompt_from_audio, generate_prompt_from_text, test_provider_connection
+from .providers import (
+    generate_note_from_text,
+    generate_prompt_from_audio,
+    generate_prompt_from_text,
+    test_provider_connection,
+)
 
 MAX_JSON_BYTES = 512 * 1024  # 512 KB for normal JSON API requests
 MAX_AUDIO_JSON_BYTES = 28 * 1024 * 1024  # ~20 MB audio after base64 overhead
@@ -1054,17 +1059,29 @@ class PromptSpeakHandler(BaseHTTPRequestHandler):
             if self.path == "/api/text-to-prompt":
                 preset = str(body.get("preset") or cfg.preset)
                 target_ai = str(body.get("target_ai") or cfg.target_ai)
-                res = generate_prompt_from_text(
-                    provider=cfg.provider,
-                    api_key=cfg.api_key,
-                    model=cfg.model,
-                    raw_text=str(body.get("text", "")),
-                    preset=preset,
-                    target_ai=target_ai,
-                    custom_instructions=cfg.custom_instructions,
-                    custom_base_url=cfg.custom_base_url,
-                )
-                HistoryStore().add(res.title, preset, target_ai, res.transcript, res.prompt, res.assumptions)
+                mode = str(body.get("mode") or "AI Prompt")
+                if mode == "Quick Note":
+                    res = generate_note_from_text(
+                        provider=cfg.provider,
+                        api_key=cfg.api_key,
+                        model=cfg.model,
+                        raw_text=str(body.get("text", "")),
+                        note_style=preset,
+                        custom_base_url=cfg.custom_base_url,
+                    )
+                    NotesStore().add(res.title, res.prompt or res.transcript)
+                else:
+                    res = generate_prompt_from_text(
+                        provider=cfg.provider,
+                        api_key=cfg.api_key,
+                        model=cfg.model,
+                        raw_text=str(body.get("text", "")),
+                        preset=preset,
+                        target_ai=target_ai,
+                        custom_instructions=cfg.custom_instructions,
+                        custom_base_url=cfg.custom_base_url,
+                    )
+                    HistoryStore().add(res.title, preset, target_ai, res.transcript, res.prompt, res.assumptions)
                 self._send_json(asdict(res))
                 return
 

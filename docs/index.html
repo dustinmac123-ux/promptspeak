@@ -459,17 +459,17 @@
           <option value="Quick Note">Quick Note</option>
         </select>
       </label>
-      <label class="ctrl-group">
-        Style:
+      <label class="ctrl-group" id="styleGroup">
+        <span id="styleLabel">Style:</span>
         <select id="presetSelect"></select>
       </label>
-      <label class="ctrl-group">
+      <label class="ctrl-group" id="targetGroup">
         Target AI:
         <select id="targetSelect"></select>
       </label>
       <label class="auto-copy">
         <input type="checkbox" id="autoCopyCheck" checked />
-        Auto-copy prompt
+        <span id="autoCopyLabel">Auto-copy prompt</span>
       </label>
     </section>
 
@@ -487,12 +487,12 @@
     <section class="panes">
       <div class="pane">
         <div class="pane-header">
-          <span class="pane-title">Your Thoughts (Voice Transcript or Keyboard)</span>
+          <span class="pane-title" id="inputPaneTitle">Your Thoughts (Voice Transcript or Keyboard)</span>
           <button class="btn-secondary" id="clearInputBtn" style="padding:4px 10px;font-size:0.82rem;">Clear</button>
         </div>
         <textarea id="inputText" placeholder="Speak with F9 or type messy thoughts, ideas, or notes here..."></textarea>
         <div class="pane-footer">
-          <span class="hint">Ctrl+Enter: Prompt &nbsp;•&nbsp; Ctrl+S: Save Note (works offline)</span>
+          <span class="hint" id="inputHint">Ctrl+Enter: Prompt &nbsp;•&nbsp; Ctrl+S: Save Note (works offline)</span>
           <div class="footer-btns">
             <button class="btn-primary" id="generateBtn">Generate Prompt</button>
             <button class="btn-secondary" id="saveNoteBtn">Save Note</button>
@@ -502,7 +502,7 @@
 
       <div class="pane">
         <div class="pane-header">
-          <span class="pane-title output">Optimized AI Prompt</span>
+          <span class="pane-title output" id="outputPaneTitle">Optimized AI Prompt</span>
           <button class="btn-success" id="copyBtn">Copy Prompt (Ctrl+Shift+C)</button>
         </div>
         <textarea id="outputText" placeholder="Your clean, ready-to-paste AI prompt will appear here..."></textarea>
@@ -674,6 +674,8 @@
       'Step-by-Step Plan': "Turn the user's spoken goal into a planning prompt asking for a phased, actionable step-by-step plan with milestones, tradeoffs, and first steps.",
       'Ultra-Concise': "Distill the user's spoken thoughts into the shortest, sharpest single-paragraph prompt possible without losing any important detail or constraint.",
     };
+    const NOTE_STYLES = ['Smart Auto', 'Bullet List', 'To-Do Checklist', 'Summary + Action Items'];
+
     const TARGET_AIS = [
       'Any AI Assistant',
       'Freebuff (Free Coding Agent)',
@@ -1049,6 +1051,71 @@ Return ONLY valid JSON matching this exact schema:
       };
     }
 
+    function offlineFormatNote(raw, noteStyle = 'Smart Auto') {
+      const cleaned = raw.trim();
+      const rawItems = cleaned.split(/[\r\n]+|;\s*|(?<=[.!?])\s+|\s+(?:and also|also|next|then|plus)\s+/i);
+      const items = rawItems
+        .map((s) => s.trim().replace(/^(?:[-*•]\s*|\d+[.)]\s*|um+\s+|uh+\s+|so+\s+|also\s+|and\s+)+/i, '').trim())
+        .filter(Boolean)
+        .map((s) => s[0].toUpperCase() + s.slice(1));
+      const list = items.length ? items : [cleaned];
+      const actionRe = /\b(need to|todo|to-do|remember to|don't forget|buy|get|pick up|fix|call|email|send|finish|check|update|install|make sure)\b/i;
+      const title = list[0].split(/\s+/).slice(0, 6).join(' ').replace(/[.,!?;:]+$/, '') || 'Organized Note';
+
+      let body = '';
+      if (noteStyle === 'To-Do Checklist') {
+        body = `# ${title}\n\n## Checklist\n${list.map((i) => `- [ ] ${i}`).join('\n')}`;
+      } else if (noteStyle === 'Bullet List') {
+        body = `# ${title}\n\n## Notes\n${list.map((i) => `- ${i}`).join('\n')}`;
+      } else {
+        const tasks = list.filter((i) => actionRe.test(i));
+        const notes = list.filter((i) => !actionRe.test(i));
+        const sections = [`# ${title}`];
+        if (tasks.length) sections.push(`## Action Items\n${tasks.map((t) => `- [ ] ${t}`).join('\n')}`);
+        if (notes.length) sections.push(`## Notes & Ideas\n${notes.map((n) => `- ${n}`).join('\n')}`);
+        body = sections.join('\n\n');
+      }
+
+      return {
+        title,
+        transcript: cleaned,
+        prompt: body,
+        assumptions: ['Organized instantly into structured lists & checklists (saved to Notes).'],
+      };
+    }
+
+    function applyModeUI() {
+      const isNote = $('modeSelect').value === 'Quick Note';
+      if (isNote) {
+        $('styleLabel').textContent = 'Note Format:';
+        $('presetSelect').innerHTML = NOTE_STYLES.map((s) => `<option value="${s}">${s}</option>`).join('');
+        $('targetGroup').style.display = 'none';
+        $('launchBar').style.display = 'none';
+        $('autoCopyLabel').textContent = 'Auto-copy note';
+        $('inputPaneTitle').textContent = 'Raw Voice Memo or Rough Notes';
+        $('inputText').placeholder = 'Speak with F9 or jot down messy thoughts, tasks, and ideas to organize...';
+        $('inputHint').textContent = 'Ctrl+Enter: Organize Note & Lists  •  Ctrl+S: Save to Notes';
+        $('generateBtn').textContent = 'Organize Note';
+        $('outputPaneTitle').textContent = 'Organized Notes & Lists';
+        $('outputText').placeholder = 'Your organized notes, bullet lists, and to-do checklists will appear here...';
+        $('copyBtn').textContent = 'Copy Note (Ctrl+Shift+C)';
+      } else {
+        $('styleLabel').textContent = 'Style:';
+        $('presetSelect').innerHTML = Object.keys(PRESETS).map((p) => `<option value="${p}">${p}</option>`).join('');
+        $('presetSelect').value = state.config.preset;
+        $('targetGroup').style.display = 'flex';
+        $('launchBar').style.display = 'flex';
+        $('autoCopyLabel').textContent = 'Auto-copy prompt';
+        $('inputPaneTitle').textContent = 'Your Thoughts (Voice Transcript or Keyboard)';
+        $('inputText').placeholder = 'Speak with F9 or type messy thoughts, ideas, or notes here...';
+        $('inputHint').textContent = 'Ctrl+Enter: Prompt  •  Ctrl+S: Save Note (works offline)';
+        $('generateBtn').textContent = 'Generate Prompt';
+        $('outputPaneTitle').textContent = 'Optimized AI Prompt';
+        $('outputText').placeholder = 'Your clean, ready-to-paste AI prompt will appear here...';
+        $('copyBtn').textContent = 'Copy Prompt (Ctrl+Shift+C)';
+      }
+    }
+
     function offlineFormatPrompt(raw, preset, targetAi, custom) {
       // 1. Clean spoken fillers & normalize whitespace
       let cleaned = raw.replace(/\s+/g, ' ').trim();
@@ -1203,6 +1270,7 @@ Return ONLY valid JSON matching this exact schema:
         bar.appendChild(btn);
       });
 
+      applyModeUI();
       refreshBadges();
     }
 
@@ -1246,7 +1314,9 @@ Return ONLY valid JSON matching this exact schema:
     }
 
     function saveControlPrefs() {
-      state.config.preset = $('presetSelect').value;
+      if ($('modeSelect').value !== 'Quick Note') {
+        state.config.preset = $('presetSelect').value;
+      }
       state.config.target_ai = $('targetSelect').value;
       state.config.auto_copy = $('autoCopyCheck').checked;
       saveConfigMetadata();
@@ -1261,7 +1331,7 @@ Return ONLY valid JSON matching this exact schema:
         document.execCommand('copy');
       }
       const btn = $('copyBtn');
-      const orig = 'Copy Prompt (Ctrl+Shift+C)';
+      const orig = $('modeSelect').value === 'Quick Note' ? 'Copy Note (Ctrl+Shift+C)' : 'Copy Prompt (Ctrl+Shift+C)';
       btn.textContent = 'Copied!';
       setTimeout(() => (btn.textContent = orig), 1500);
     }
@@ -1287,10 +1357,44 @@ Return ONLY valid JSON matching this exact schema:
         $('inputText').focus();
         return;
       }
-      const pkey = state.config.provider || 'webllm';
-      const meta = PROVIDERS[pkey] || PROVIDERS.webllm;
+      const pkey = state.config.provider || 'offline';
+      const meta = PROVIDERS[pkey] || PROVIDERS.offline;
+      const isNoteMode = $('modeSelect').value === 'Quick Note';
       const preset = $('presetSelect').value;
       const targetAi = $('targetSelect').value;
+
+      if (isNoteMode) {
+        if (pkey === 'offline' || pkey === 'webllm' || (meta.requiresKey && !state.config.api_key)) {
+          const res = offlineFormatNote(raw, preset);
+          addNote(res.title, res.prompt);
+          applyResult(res, true);
+          return;
+        }
+        $('generateBtn').disabled = true;
+        setStatus(`Organizing your notes & lists with ${pkey}/${state.config.model}...`, '--accent');
+        try {
+          const noteSys = `You are PromptSpeak in Note Taking mode (${preset}). Turn the user's rough thoughts into clean, organized Markdown notes with a # Title, bullet lists (- ), and action item checkboxes (- [ ] ). Return ONLY valid JSON: {"title":"Short title","transcript":"Cleaned input","prompt":"Organized Markdown note","assumptions":[]}`;
+          let res;
+          if (pkey === 'gemini') {
+            const data = await callGemini(state.config.api_key, state.config.model, {
+              systemInstruction: { parts: [{ text: noteSys }] },
+              contents: [{ role: 'user', parts: [{ text: 'Organize these rough notes into clean lists and checklists:\n\n' + raw }] }],
+              generationConfig: { temperature: 0.2, responseMimeType: 'application/json' },
+            });
+            res = parseGeminiResult(data, raw);
+          } else {
+            res = await callOpenAICompatible(pkey, state.config.api_key, state.config.model, state.config.custom_base_url, noteSys, raw);
+            if (!res.transcript) res.transcript = raw;
+          }
+          addNote(res.title, res.prompt || raw);
+          applyResult(res, true);
+        } catch (err) {
+          setStatus(err.message, '--record');
+        } finally {
+          $('generateBtn').disabled = false;
+        }
+        return;
+      }
 
       if (pkey === 'webllm') {
         $('generateBtn').disabled = true;
@@ -1476,8 +1580,7 @@ Return ONLY valid JSON matching this exact schema:
         state.speechRec = null;
         try { sr.stop(); } catch {}
         if ($('inputText').value.trim()) {
-          if ($('modeSelect').value === 'Quick Note') saveQuickNote();
-          else generateFromText();
+          generateFromText();
         }
         return;
       }
@@ -1642,6 +1745,7 @@ Return ONLY valid JSON matching this exact schema:
       openModal('historyModal');
     }
 
+    $('modeSelect').onchange = applyModeUI;
     $('presetSelect').onchange = saveControlPrefs;
     $('targetSelect').onchange = saveControlPrefs;
     $('autoCopyCheck').onchange = saveControlPrefs;
